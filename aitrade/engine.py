@@ -36,8 +36,10 @@ from aitrade.strategies.booster_breakout import generate_booster_breakout_signal
 from aitrade.strategies.donchian_intraday import generate_donchian_intraday_signal
 from aitrade.strategies.donchian_tsmom import generate_donchian_tsmom_signal
 from aitrade.strategies.ema_pullback_trend import generate_ema_pullback_signal
+from aitrade.strategies.extreme_flush_mr import generate_extreme_flush_mr_signal
 from aitrade.strategies.funding_squeeze_momentum import generate_funding_squeeze_signal
 from aitrade.strategies.keltner_trend_4h import generate_keltner_trend_4h_signal
+from aitrade.strategies.liquidity_sweep_reclaim import generate_liquidity_sweep_reclaim_signal
 from aitrade.strategies.mtf_combo_breakout import generate_mtf_combo_signal
 from aitrade.strategies.oi_trend_expansion import generate_oi_trend_expansion_signal
 from aitrade.strategies.orb_session_breakout import generate_orb_session_signal, is_in_orb_session_window
@@ -48,8 +50,40 @@ from aitrade.strategies.liquidity_sweep_fvg import evaluate_liquidity_sweep_fvg_
 from aitrade.strategies.momentum_funding import generate_momentum_funding_signals
 from aitrade.strategies.oi_cvd_squeeze import evaluate_oi_cvd_squeeze_strategy
 from aitrade.strategies.orb_breakout import evaluate_orb_breakout_strategy
-from aitrade.strategies.regime_s1_s3 import generate_s1_s3_signal
+from aitrade.strategies.regime_s1_s3 import _build_ml_features, generate_s1_s3_signal
 from aitrade.strategies.vwap_keltner_mr import evaluate_vwap_keltner_strategy
+
+
+def _is_fresh_bar_close(
+    bar_open_ms: int,
+    step_ms: int,
+    ref_15m_close_ms: Optional[int],
+    max_age_ms: int,
+) -> bool:
+    """Проверяет, что старший бар (1h/4h) закрылся недавно и сигнал не повторяется на устаревшей свече."""
+    if ref_15m_close_ms is None or bar_open_ms <= 0:
+        return True
+    bar_close_ms = int(bar_open_ms) + int(step_ms)
+    age_ms = int(ref_15m_close_ms) - bar_close_ms
+    return -900_000 <= age_ms <= int(max_age_ms)
+
+
+STRATEGY_FAMILIES: Dict[str, str] = {
+    "T1_DONCHIAN_TSMOM": "TREND_4H",
+    "T3_KELTNER_TREND_4H": "TREND_4H",
+    "T2_RS_BTC_BREAKOUT": "RS_MOMENTUM",
+    "B1_SQUEEZE_BREAKOUT": "VOL_SQUEEZE",
+    "B2_DONCHIAN_INTRADAY": "BREAKOUT_1H",
+    "B4_ORB_SESSION_BREAKOUT": "SESSION_ORB",
+    "B5_OI_TREND_EXPANSION": "DERIVATIVES_OI",
+    "B6_EMA_PULLBACK_TREND": "TREND_PULLBACK",
+    "B7_FUNDING_SQUEEZE_MOMENTUM": "DERIVATIVES_FUNDING",
+    "C2_MTF_COMBO_BREAKOUT": "MTF_COMBO",
+    "S1_TREND_RETEST": "BREAKOUT_RETEST",
+    "S2_LIQUIDITY_SWEEP_RECLAIM": "LIQUIDITY_SFP",
+    "MR1_EXTREME_FLUSH": "EXTREME_MR",
+    "S3_VWAP_RANGE": "RANGE_MR",
+}
 
 
 def is_in_autotrade_liquid_window(
@@ -201,6 +235,8 @@ class AITradeCombineEngine:
             for sid in (
                 "T1_DONCHIAN_TSMOM",
                 "B1_SQUEEZE_BREAKOUT",
+                "MR1_EXTREME_FLUSH",
+                "S2_LIQUIDITY_SWEEP_RECLAIM",
                 "B2_DONCHIAN_INTRADAY",
                 "B4_ORB_SESSION_BREAKOUT",
                 "B5_OI_TREND_EXPANSION",
@@ -224,6 +260,32 @@ class AITradeCombineEngine:
                 sig.signal_id = "sig-" + uuid.uuid4().hex[:16]
             if not sig.signal_created_ms:
                 sig.signal_created_ms = int(time.time() * 1000)
+            # Обогащаем ВСЕ стратегии единым ML-вектором (vwap_zscore, rsi_14, rvol, clv_proxy),
+            # чтобы WalkForwardMetaLabeler реально накапливал обучающие сэмплы из закрытых сделок
+            sig.features = dict(sig.features or {})
+            if ctx.candles_15m and "vwap_zscore" not in sig.features:
+                try:
+                    base_ml = _build_ml_features(ctx.candles_15m, obi_smoothed=ctx.micro.smoothed_obi)
+                    for fk, fv in base_ml.items():
+                        sig.features.setdefault(fk, fv)
+                except Exception:
+                    pass
+            sig.features.setdefault("adx_1h", float(ctx.screener.adx_1h or 0.0))
+
+            # Entry Drift Guard: если живая цена уже ушла > 0.35R в сторону TP до входа — R:R деградировал
+            live_mid = float(ctx.orderbook.mid_price or 0.0)
+            sl_dist_sig = abs(float(sig.entry_price) - float(sig.stop_loss))
+            if live_mid > 0 and sl_dist_sig > 1e-9:
+                drift_toward_tp = (live_mid - sig.entry_price) if sig.side == "Buy" else (sig.entry_price - live_mid)
+                if drift_toward_tp > 0.35 * sl_dist_sig:
+                    sig.debate_verdict = "REJECTED"
+                    sig.debate_summary += f" [EntryDrift: цена ушла на +{drift_toward_tp / sl_dist_sig:.2f}R от сигнала]"
+
+            # Coarse Regime Gate для range/mean-reversion стратегий (S3_VWAP_RANGE)
+            if sig.strategy_id == "S3_VWAP_RANGE" and not coarse_gate.allow_mean_reversion:
+                sig.debate_verdict = "REJECTED"
+                sig.debate_summary += f" [CoarseGate: контртренд заблокирован в {coarse_gate.regime}/{coarse_gate.vol_regime}]"
+
             raw_candidates.append(sig)
             sig = self.ml_labeler.evaluate_signal(sig, ctx)
             sig = self.risk_engine.size_and_validate_signal(sig, ctx.orderbook, equity_usd)
@@ -284,48 +346,82 @@ class AITradeCombineEngine:
                     else:
                         t1_wide_spread_or_short += 1
 
-                # 0b) 1h/4h Demo Lab стратегии (B2 Donchian 1h, T2 RS vs BTC, C2 MTF Combo) — по фильтру спреда на всех 20 парах
+                # 0b) 1h/4h стратегии (Fresh Bar Gate: 1h <= 15m после закрытия бара, 4h <= 30m) + фильтр активности RVOL
                 if ctx.screener.spread_pct <= 0.15 and len(ctx.candles_1h) >= 35:
                     ref_px_live = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
-                    diag["B2_DONCHIAN_INTRADAY"]["eligible_window"] = True
-                    diag["B2_DONCHIAN_INTRADAY"]["pairs_checked"] += 1
-                    b2_sig = generate_donchian_intraday_signal(
-                        sym, ctx.candles_1h, bars_4h=ctx.candles_4h,
-                        reference_open_px=ref_px_live, funding_rate=float(ctx.screener.funding_rate or 0.0),
+                    ref_15m_close_ms = (int(ctx.candles_15m[-1].timestamp) + 900_000) if ctx.candles_15m else None
+                    is_fresh_1h = _is_fresh_bar_close(int(ctx.candles_1h[-1].timestamp), 3_600_000, ref_15m_close_ms, 15 * 60_000)
+                    is_fresh_4h = (
+                        len(ctx.candles_4h) >= 35
+                        and _is_fresh_bar_close(int(ctx.candles_4h[-1].timestamp), 14_400_000, ref_15m_close_ms, 30 * 60_000)
                     )
-                    if b2_sig is not None:
-                        sym_signals.append(b2_sig)
+                    active_coin = ctx.screener.passed or float(ctx.screener.rvol or 0.0) >= 0.6
 
-                    if sym != "BTCUSDT" and len(ctx.btc_candles_15m) >= 96:
-                        diag["T2_RS_BTC_BREAKOUT"]["eligible_window"] = True
-                        diag["T2_RS_BTC_BREAKOUT"]["pairs_checked"] += 1
-                        t2_sig = generate_rs_btc_signal(
-                            sym, ctx.candles_1h, ctx.btc_candles_15m,
-                            funding_rate=float(ctx.screener.funding_rate or 0.0), reference_open_px=ref_px_live,
+                    if is_fresh_1h and active_coin:
+                        # Новые высокоэффективные 1h стратегии: MR1_EXTREME_FLUSH и S2_LIQUIDITY_SWEEP_RECLAIM
+                        diag["MR1_EXTREME_FLUSH"]["eligible_window"] = True
+                        diag["MR1_EXTREME_FLUSH"]["pairs_checked"] += 1
+                        mr1_sig = generate_extreme_flush_mr_signal(
+                            sym,
+                            ctx.candles_1h,
+                            reference_open_px=ref_px_live,
+                            funding_rate=float(ctx.screener.funding_rate or 0.0),
+                            oi_history=ctx.oi_history,
+                            use_post_only=True,
                         )
-                        if t2_sig is not None:
-                            sym_signals.append(t2_sig)
+                        if mr1_sig is not None:
+                            sym_signals.append(mr1_sig)
 
-                    if len(ctx.candles_4h) >= 52 and len(ctx.btc_candles_15m) >= 96:
-                        diag["C2_MTF_COMBO_BREAKOUT"]["eligible_window"] = True
-                        diag["C2_MTF_COMBO_BREAKOUT"]["pairs_checked"] += 1
-                        c2_sig = generate_mtf_combo_signal(
-                            sym, ctx.candles_15m, ctx.candles_1h, ctx.candles_4h, ctx.btc_candles_15m,
-                            funding_rate=float(ctx.screener.funding_rate or 0.0), reference_open_px=ref_px_live,
+                        diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["eligible_window"] = True
+                        diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["pairs_checked"] += 1
+                        s2_sig = generate_liquidity_sweep_reclaim_signal(
+                            sym,
+                            ctx.candles_1h,
+                            funding_rate=float(ctx.screener.funding_rate or 0.0),
+                            reference_open_px=ref_px_live,
                         )
-                        if c2_sig is not None:
-                            sym_signals.append(c2_sig)
+                        if s2_sig is not None:
+                            sym_signals.append(s2_sig)
 
-                    diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["eligible_window"] = True
-                    diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["pairs_checked"] += 1
-                    b7_sig = generate_funding_squeeze_signal(
-                        sym, ctx.candles_1h, funding_rate=float(ctx.screener.funding_rate or 0.0),
-                        reference_open_px=ref_px_live,
-                    )
-                    if b7_sig is not None:
-                        sym_signals.append(b7_sig)
+                        diag["B2_DONCHIAN_INTRADAY"]["eligible_window"] = True
+                        diag["B2_DONCHIAN_INTRADAY"]["pairs_checked"] += 1
+                        b2_sig = generate_donchian_intraday_signal(
+                            sym, ctx.candles_1h, bars_4h=ctx.candles_4h,
+                            reference_open_px=ref_px_live, funding_rate=float(ctx.screener.funding_rate or 0.0),
+                        )
+                        if b2_sig is not None:
+                            sym_signals.append(b2_sig)
 
-                    if len(ctx.candles_4h) >= 35:
+                        if sym != "BTCUSDT" and len(ctx.btc_candles_15m) >= 96:
+                            diag["T2_RS_BTC_BREAKOUT"]["eligible_window"] = True
+                            diag["T2_RS_BTC_BREAKOUT"]["pairs_checked"] += 1
+                            t2_sig = generate_rs_btc_signal(
+                                sym, ctx.candles_1h, ctx.btc_candles_15m,
+                                funding_rate=float(ctx.screener.funding_rate or 0.0), reference_open_px=ref_px_live,
+                            )
+                            if t2_sig is not None:
+                                sym_signals.append(t2_sig)
+
+                        if len(ctx.candles_4h) >= 52 and len(ctx.btc_candles_15m) >= 96:
+                            diag["C2_MTF_COMBO_BREAKOUT"]["eligible_window"] = True
+                            diag["C2_MTF_COMBO_BREAKOUT"]["pairs_checked"] += 1
+                            c2_sig = generate_mtf_combo_signal(
+                                sym, ctx.candles_15m, ctx.candles_1h, ctx.candles_4h, ctx.btc_candles_15m,
+                                funding_rate=float(ctx.screener.funding_rate or 0.0), reference_open_px=ref_px_live,
+                            )
+                            if c2_sig is not None:
+                                sym_signals.append(c2_sig)
+
+                        diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["eligible_window"] = True
+                        diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["pairs_checked"] += 1
+                        b7_sig = generate_funding_squeeze_signal(
+                            sym, ctx.candles_1h, funding_rate=float(ctx.screener.funding_rate or 0.0),
+                            reference_open_px=ref_px_live,
+                        )
+                        if b7_sig is not None:
+                            sym_signals.append(b7_sig)
+
+                    if is_fresh_4h:
                         diag["T3_KELTNER_TREND_4H"]["eligible_window"] = True
                         diag["T3_KELTNER_TREND_4H"]["pairs_checked"] += 1
                         t3_sig = generate_keltner_trend_4h_signal(
@@ -335,7 +431,7 @@ class AITradeCombineEngine:
                         if t3_sig is not None:
                             sym_signals.append(t3_sig)
 
-                    if len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
+                    if active_coin and len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
                         diag["B6_EMA_PULLBACK_TREND"]["eligible_window"] = True
                         diag["B6_EMA_PULLBACK_TREND"]["pairs_checked"] += 1
                         b6_sig = generate_ema_pullback_signal(
@@ -430,29 +526,40 @@ class AITradeCombineEngine:
             for v_side in ("Buy", "Sell"):
                 voters = [s for s in sym_signals if s.side == v_side and s.strategy_id != "C3_ENSEMBLE_VOTE_2OF3"]
                 unique_voters = {s.strategy_id for s in voters}
-                if len(unique_voters) >= 2:
+                unique_families = {STRATEGY_FAMILIES.get(sid, sid) for sid in unique_voters}
+                # Требуем совпадения минимум 2 РАЗНЫХ классов стратегий (не дублируем однотипные пробои)
+                if len(unique_voters) >= 2 and len(unique_families) >= 2:
                     ref_s = voters[0]
                     avg_sl_dist = sum(abs(s.entry_price - s.stop_loss) for s in voters) / len(voters)
-                    c3_entry = ref_s.entry_price
+                    c3_entry = ref_s.entry_price * (0.9997 if v_side == "Buy" else 1.0003)
                     c3_sl = c3_entry - avg_sl_dist if v_side == "Buy" else c3_entry + avg_sl_dist
-                    c3_tp = c3_entry + avg_sl_dist * 3.5 if v_side == "Buy" else c3_entry - avg_sl_dist * 3.5
-                    if c3_sl > 0 and c3_tp > 0:
+                    c3_tp1 = c3_entry + avg_sl_dist * 1.6 if v_side == "Buy" else c3_entry - avg_sl_dist * 1.6
+                    c3_tp2 = c3_entry + avg_sl_dist * 3.0 if v_side == "Buy" else c3_entry - avg_sl_dist * 3.0
+                    if c3_sl > 0 and c3_tp1 > 0 and c3_tp2 > 0:
                         sym_signals.append(
                             TradeSignal(
                                 symbol=sym,
                                 strategy_id="C3_ENSEMBLE_VOTE_2OF3",
-                                strategy_name=f"Ensemble Vote ({len(unique_voters)}x)",
+                                strategy_name=f"Ensemble Vote ({len(unique_voters)}x / {len(unique_families)} fam)",
                                 timeframe=ref_s.timeframe,
                                 side=v_side,
-                                order_type="Market",
+                                order_type="Limit",
                                 entry_price=round(c3_entry, 6),
                                 stop_loss=round(c3_sl, 6),
-                                take_profit_1=round(c3_tp, 6),
-                                take_profit_2=round(c3_tp, 6),
-                                base_winrate_est=0.52,
-                                rationale=["Согласованный сигнал " + str(len(unique_voters)) + " стратегий: " + ", ".join(sorted(unique_voters))],
-                                invalidation_rule="Pure SL/TP (3.5R) или закрытие через 24ч",
-                                features={"post_only": 0.0, "ensemble_votes": float(len(unique_voters))},
+                                take_profit_1=round(c3_tp1, 6),
+                                take_profit_2=round(c3_tp2, 6),
+                                base_winrate_est=0.55,
+                                rationale=[
+                                    f"Согласованный сигнал {len(unique_voters)} стратегий ({len(unique_families)} классов): "
+                                    + ", ".join(sorted(unique_voters))
+                                ],
+                                invalidation_rule="PostOnly Limit; Ratchet BE +0.15R при +1.45R; MaxHold=24ч",
+                                features={
+                                    "post_only": 1.0,
+                                    "retest_ttl_bars": 2.0,
+                                    "ensemble_votes": float(len(unique_voters)),
+                                    "ensemble_families": float(len(unique_families)),
+                                },
                             )
                         )
 
@@ -565,19 +672,41 @@ class AITradeCombineEngine:
         elif not diag["AUTOTRADE_MOMENTUM_FUNDING"]["idle_reason"]:
             diag["AUTOTRADE_MOMENTUM_FUNDING"]["idle_reason"] = "Вне ликвидного окна 07:00–20:00 UTC" if not in_liquid_hours else "Нет кросс-секционного сигнала (и стратегия заблокирована WFA)"
 
+        if diag["MR1_EXTREME_FLUSH"]["approved"] > 0:
+            diag["MR1_EXTREME_FLUSH"]["idle_reason"] = "Есть одобренный сигнал MR1 (Extreme Flush)"
+        elif not diag["MR1_EXTREME_FLUSH"]["idle_reason"]:
+            p_mr1 = diag["MR1_EXTREME_FLUSH"]["pairs_checked"]
+            diag["MR1_EXTREME_FLUSH"]["idle_reason"] = (
+                f"Нет экстремального выноса (|Z|>=2.4σ + RSI + тень) на {p_mr1} парах"
+                if p_mr1 > 0
+                else "Вне 15-мин окна закрытия 1h-бара"
+            )
+
+        if diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["approved"] > 0:
+            diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["idle_reason"] = "Есть одобренный сигнал S2 (SFP Reclaim)"
+        elif not diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["idle_reason"]:
+            p_s2 = diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["pairs_checked"]
+            diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["idle_reason"] = (
+                f"Нет ложного выноса 12h экстремума (SFP) на {p_s2} парах"
+                if p_s2 > 0
+                else "Вне 15-мин окна закрытия 1h-бара"
+            )
+
         tier_ranks = {
             "T1_DONCHIAN_TSMOM": 0,
             "B1_SQUEEZE_BREAKOUT": 1,
-            "C3_ENSEMBLE_VOTE_2OF3": 2,
-            "C2_MTF_COMBO_BREAKOUT": 3,
-            "B2_DONCHIAN_INTRADAY": 4,
-            "T2_RS_BTC_BREAKOUT": 5,
-            "T3_KELTNER_TREND_4H": 6,
-            "B4_ORB_SESSION_BREAKOUT": 7,
-            "B5_OI_TREND_EXPANSION": 9,
-            "B6_EMA_PULLBACK_TREND": 10,
+            "MR1_EXTREME_FLUSH": 2,
+            "S2_LIQUIDITY_SWEEP_RECLAIM": 3,
+            "C3_ENSEMBLE_VOTE_2OF3": 4,
+            "C2_MTF_COMBO_BREAKOUT": 5,
+            "B6_EMA_PULLBACK_TREND": 6,
+            "T2_RS_BTC_BREAKOUT": 7,
+            "T3_KELTNER_TREND_4H": 8,
+            "B4_ORB_SESSION_BREAKOUT": 9,
+            "B5_OI_TREND_EXPANSION": 10,
             "B7_FUNDING_SQUEEZE_MOMENTUM": 11,
-            "S1_TREND_RETEST": 12,
+            "B2_DONCHIAN_INTRADAY": 12,
+            "S1_TREND_RETEST": 13,
         }
         approved_signals.sort(
             key=lambda s: (tier_ranks.get(s.strategy_id, 20), -s.ml_win_probability, -s.expected_return_pct)
@@ -605,7 +734,7 @@ class AITradeCombineEngine:
                 pass
 
         carry_opportunities: List[Dict[str, Any]] = []
-        if not demo_lab_fast and self.settings.get("strategy_mode", "s1_s3") != "legacy" and hasattr(self.client, "get_funding_history"):
+        if self.settings.get("strategy_mode", "s1_s3") != "legacy" and hasattr(self.client, "get_funding_history"):
             for sym in sorted(autotrade_set):
                 if sym not in ctx_by_sym:
                     continue

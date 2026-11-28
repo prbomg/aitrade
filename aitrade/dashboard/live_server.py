@@ -31,7 +31,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.26-intraday.59"
+DEFAULT_RELEASE_VERSION = "2026.11.28-intraday.60"
 
 
 def is_protective_order(order: Dict[str, Any]) -> bool:
@@ -1140,7 +1140,7 @@ class ControlCenterState:
                 self.add_log("🛡 Smart Guard (фон): " + str(act.get("action")) + " для " + str(act.get("symbol")))
 
         now_ms = int(time.time() * 1000)
-        pure_sltp_keys = ("S1_TREND_RETEST", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3")
+        pure_sltp_keys = ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3")
         open_orders = ctrl.get_open_orders()
         for o in open_orders:
             if bool(o.get("reduceOnly")) or o.get("orderType") != "Limit":
@@ -1150,7 +1150,7 @@ class ControlCenterState:
             o_strat = ctrl.ledger.pending_strategy(o_sym, o_side)
             c_ms = int(o.get("createdTime", 0) or 0)
             ttl_min = (
-                45 if any(k in o_strat for k in ("S1_TREND_RETEST", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
+                45 if any(k in o_strat for k in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "C3_ENSEMBLE_VOTE_2OF3", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
                     30 if "S3_VWAP_RANGE" in o_strat else (
                         90 if "AUTOTRADE_MOMENTUM_FUNDING" in o_strat else (
                             20 if o_strat.startswith("BOOSTER:") else 0
@@ -1185,8 +1185,8 @@ class ControlCenterState:
                         2880 if "T2_RS_BTC_BREAKOUT" in strat_s else (
                             2160 if "C2_MTF_COMBO_BREAKOUT" in strat_s else (
                                 1440 if "C3_ENSEMBLE_VOTE_2OF3" in strat_s else (
-                                    1080 if any(k in strat_s for k in ("S1_TREND_RETEST", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
-                                        720 if any(k in strat_s for k in ("B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND")) else (
+                                    1080 if any(k in strat_s for k in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
+                                        720 if any(k in strat_s for k in ("MR1_EXTREME_FLUSH", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND")) else (
                                             480 if any(k in strat_s for k in ("AUTOTRADE_MOMENTUM_FUNDING", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT")) else (
                                                 240 if "S3_VWAP_RANGE" in strat_s else (180 if strat_s.startswith("BOOSTER") else 0)
                                             )
@@ -1261,16 +1261,18 @@ class ControlCenterState:
         ranks = {
             "T1_DONCHIAN_TSMOM": 0,
             "B1_SQUEEZE_BREAKOUT": 1,
-            "C3_ENSEMBLE_VOTE_2OF3": 2,
-            "C2_MTF_COMBO_BREAKOUT": 3,
-            "B2_DONCHIAN_INTRADAY": 4,
-            "T2_RS_BTC_BREAKOUT": 5,
-            "T3_KELTNER_TREND_4H": 6,
-            "B4_ORB_SESSION_BREAKOUT": 7,
-            "B5_OI_TREND_EXPANSION": 9,
-            "B6_EMA_PULLBACK_TREND": 10,
-            "B7_FUNDING_SQUEEZE_MOMENTUM": 11,
-            "S1_TREND_RETEST": 12,
+            "MR1_EXTREME_FLUSH": 2,
+            "S2_LIQUIDITY_SWEEP_RECLAIM": 3,
+            "C3_ENSEMBLE_VOTE_2OF3": 4,
+            "C2_MTF_COMBO_BREAKOUT": 5,
+            "B2_DONCHIAN_INTRADAY": 6,
+            "T2_RS_BTC_BREAKOUT": 7,
+            "T3_KELTNER_TREND_4H": 8,
+            "B4_ORB_SESSION_BREAKOUT": 9,
+            "B5_OI_TREND_EXPANSION": 10,
+            "B6_EMA_PULLBACK_TREND": 11,
+            "B7_FUNDING_SQUEEZE_MOMENTUM": 12,
+            "S1_TREND_RETEST": 13,
         }
         return ranks.get(str(strategy_id or ""), 20)
 
@@ -1734,7 +1736,7 @@ class ControlCenterState:
                         self.add_log("🛡 [Основная ИИ Фильтр] Пропуск " + str(sig["symbol"]) + " (" + side + "): " + why)
                         continue
                     sig_otype = sig.get("order_type") if sig.get("order_type") in ("Market", "Limit") else order_type
-                    sig_split_tp = False if sig.get("strategy_id") in ("S1_TREND_RETEST", "S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3") else self.split_tp_enabled
+                    sig_split_tp = False if sig.get("strategy_id") in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3") else self.split_tp_enabled
                     r = self.bybit.place_order(
                         sig["symbol"], side, sig_otype, float(sig.get("position_size_coins", 0) or 0),
                         float(sig.get("entry_price", 0) or 0), float(sig.get("take_profit", 0) or 0),

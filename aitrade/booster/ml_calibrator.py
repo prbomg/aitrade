@@ -26,6 +26,8 @@ class AdaptiveMLCalibrator:
     DEFAULT_STRATEGIES = [
         "T1_DONCHIAN_TSMOM",
         "B1_SQUEEZE_BREAKOUT",
+        "MR1_EXTREME_FLUSH",
+        "S2_LIQUIDITY_SWEEP_RECLAIM",
         "B2_DONCHIAN_INTRADAY",
         "B4_ORB_SESSION_BREAKOUT",
         "B5_OI_TREND_EXPANSION",

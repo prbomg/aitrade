@@ -33,6 +33,8 @@ DEFAULT_HOLD_MINUTES = {
     "B2_DONCHIAN_INTRADAY": 1080,
     "B7_FUNDING_SQUEEZE_MOMENTUM": 1080,
     "S1_TREND_RETEST": 1080,
+    "S2_LIQUIDITY_SWEEP_RECLAIM": 1080,
+    "MR1_EXTREME_FLUSH": 720,
     "B5_OI_TREND_EXPANSION": 720,
     "B6_EMA_PULLBACK_TREND": 720,
     "B3_VWAP_MOMENTUM_IMPULSE": 480,
@@ -172,13 +174,26 @@ class LiveShadowEngine:
                     raw_fill = sig_entry
                 entry_px = raw_fill * (1.0 + self.SLIPPAGE_RATE) if side == "Buy" else raw_fill * (1.0 - self.SLIPPAGE_RATE)
 
-                # Проверка валидности SL/TP относительно фактического входа
+                # Проверка валидности SL/TP и сохранности R:R относительно фактического входа
                 if side == "Buy" and not (sl_px < entry_px < tp_px):
                     _log_decision(sig_id, strat_id, sym, side, "SKIPPED", "Цена входа вышла за пределы SL/TP (Buy)")
                     continue
                 if side == "Sell" and not (tp_px < entry_px < sl_px):
                     _log_decision(sig_id, strat_id, sym, side, "SKIPPED", "Цена входа вышла за пределы SL/TP (Sell)")
                     continue
+                planned_sl_d = abs(sig_entry - sl_px)
+                planned_tp_d = abs(tp_px - sig_entry)
+                actual_sl_d = abs(entry_px - sl_px)
+                actual_tp_d = abs(tp_px - entry_px)
+                if planned_sl_d > 1e-9 and actual_sl_d > 1e-9:
+                    planned_rr = planned_tp_d / planned_sl_d
+                    actual_rr = actual_tp_d / actual_sl_d
+                    if actual_rr < max(1.0, 0.80 * planned_rr):
+                        _log_decision(
+                            sig_id, strat_id, sym, side, "SKIPPED",
+                            f"Дрейф цены ухудшил R:R ({actual_rr:.2f} < {0.80 * planned_rr:.2f})",
+                        )
+                        continue
 
                 stop_dist = abs(entry_px - sl_px)
                 if stop_dist <= 1e-9:
@@ -217,15 +232,30 @@ class LiveShadowEngine:
         closed_count = 0
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, symbol, side, opened_ts, max_hold_min, entry_px, sl_px, tp_px, qty, risk_usd "
+                "SELECT id, strategy_id, symbol, side, opened_ts, max_hold_min, entry_px, sl_px, tp_px, qty, risk_usd "
                 "FROM shadow_trades WHERE status='OPEN'"
             ).fetchall()
-            for tid, sym, side, opened_ts, max_hold_min, entry_px, sl_px, tp_px, qty, risk_usd in rows:
+            for tid, strat_id, sym, side, opened_ts, max_hold_min, entry_px, sl_px, tp_px, qty, risk_usd in rows:
                 bid, ask = bbo_map.get(sym, (0.0, 0.0))
                 if bid <= 0 or ask <= 0:
                     continue
                 # Для выхода из Long продаём по bid; для выхода из Short покупаем по ask
                 exit_mkt = bid if side == "Buy" else ask
+                # Asymmetric Ratchet Protection 1:1 с SmartPositionManager:
+                # при достижении +1.45R (интрадей) / +2.0R (4h) подтягиваем SL в BE+0.15R
+                init_sl_dist = (risk_usd / qty) if qty > 1e-12 else abs(entry_px - sl_px)
+                is_4h_sw = any(k in str(strat_id or "") for k in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"))
+                ratchet_r = 2.0 if is_4h_sw else 1.45
+                if init_sl_dist > 1e-9 and str(strat_id or "") != "S3_VWAP_RANGE":
+                    lock_dist = max(entry_px * 0.0020, 0.20 * init_sl_dist)
+                    if side == "Buy" and exit_mkt >= entry_px + ratchet_r * init_sl_dist and sl_px < entry_px:
+                        new_sl = entry_px + lock_dist
+                        sl_px = new_sl
+                        conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
+                    elif side == "Sell" and exit_mkt <= entry_px - ratchet_r * init_sl_dist and sl_px > entry_px:
+                        new_sl = entry_px - lock_dist
+                        sl_px = new_sl
+                        conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
                 reason = ""
                 exit_px = 0.0
                 if side == "Buy":

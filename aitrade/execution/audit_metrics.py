@@ -18,6 +18,8 @@ from aitrade.storage import Ledger, atomic_json
 TRACKED_STRATEGIES = (
     "T1_DONCHIAN_TSMOM",
     "B1_SQUEEZE_BREAKOUT",
+    "MR1_EXTREME_FLUSH",
+    "S2_LIQUIDITY_SWEEP_RECLAIM",
     "B2_DONCHIAN_INTRADAY",
     "B4_ORB_SESSION_BREAKOUT",
     "B5_OI_TREND_EXPANSION",
@@ -35,6 +37,8 @@ TRACKED_STRATEGIES = (
 LIVE_ACTIVE_STRATEGIES = (
     "T1_DONCHIAN_TSMOM",
     "B1_SQUEEZE_BREAKOUT",
+    "MR1_EXTREME_FLUSH",
+    "S2_LIQUIDITY_SWEEP_RECLAIM",
     "B2_DONCHIAN_INTRADAY",
     "B4_ORB_SESSION_BREAKOUT",
     "B5_OI_TREND_EXPANSION",
@@ -50,17 +54,19 @@ LIVE_ACTIVE_STRATEGIES = (
 STRATEGY_HORIZON_LABELS = {
     "T1_DONCHIAN_TSMOM": "Многодневный (4h, до 10д · WFA PASSED)",
     "B1_SQUEEZE_BREAKOUT": "Разгон (15m/1h, до 18ч · WFA PASSED)",
-    "B2_DONCHIAN_INTRADAY": "Demo Lab $1k (1h Donchian, до 18ч)",
+    "MR1_EXTREME_FLUSH": "Контр-тренд 1h (PostOnly, OI Flush, до 12ч)",
+    "S2_LIQUIDITY_SWEEP_RECLAIM": "SFP Sweep Reclaim 1h (PostOnly, до 18ч)",
+    "B2_DONCHIAN_INTRADAY": "Архив/Наблюдение (1h Donchian, до 18ч)",
     "B3_VWAP_MOMENTUM_IMPULSE": "Архив (отключена после провала живого теста)",
     "B4_ORB_SESSION_BREAKOUT": "Demo Lab $1k (15m Session ORB, до 8ч)",
     "B5_OI_TREND_EXPANSION": "Demo Lab $1k (15m OI-пробой, до 12ч)",
-    "B6_EMA_PULLBACK_TREND": "Demo Lab $1k (15m откат к EMA21, до 12ч)",
-    "B7_FUNDING_SQUEEZE_MOMENTUM": "Demo Lab $1k (1h сквиз фандинга, до 18ч)",
+    "B6_EMA_PULLBACK_TREND": "Demo Lab $1k (15m структ. откат EMA21, PostOnly, до 12ч)",
+    "B7_FUNDING_SQUEEZE_MOMENTUM": "Demo Lab $1k (1h 8h-пробой сквиза фандинга, до 18ч)",
     "T2_RS_BTC_BREAKOUT": "Demo Lab $1k (1h RS vs BTC, до 48ч)",
     "T3_KELTNER_TREND_4H": "Demo Lab $1k (4h Keltner тренд, до 7д)",
     "C2_MTF_COMBO_BREAKOUT": "Demo Lab $1k (Комбо 4h+RS+VWAP, до 36ч)",
-    "C3_ENSEMBLE_VOTE_2OF3": "Demo Lab $1k (Ансамбль ≥2 голосов, до 24ч)",
-    "S1_TREND_RETEST": "Demo Lab $1k (15m ретест тренда, до 18ч)",
+    "C3_ENSEMBLE_VOTE_2OF3": "Demo Lab $1k (Ансамбль ≥2 классов, PostOnly, до 24ч)",
+    "S1_TREND_RETEST": "Архив/Наблюдение (15m ретест тренда, до 18ч)",
 }
 
 

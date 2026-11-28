@@ -69,22 +69,38 @@ class MultiAgentDebateCouncil:
             regime = "SELECTIVE_NEUTRAL"
 
         # Вердикт судьи (Fund Manager & Risk Judge):
-        # Блокируем сделку, если обнаружен активный спуфинг против нас или грубое нарушение MTF-правила
+        # Блокируем сделку при риске спуфинга, перегретом пробое, сильном сопротивлении стакана L2 или контртренде
         conflict_blocked = False
         reject_note = ""
+        sid_u = str(signal.strategy_id or "").upper()
+        is_breakout_like = any(
+            k in sid_u for k in ("BREAKOUT", "TSMOM", "IMPULSE", "EXPANSION", "TREND_4H", "COMBO")
+        )
+        is_range_mr = ("RANGE" in sid_u or ("MR" in sid_u and "MR1_EXTREME_FLUSH" not in sid_u))
+
         if ctx.micro.liquidity_behavior_index < 0.55:
             conflict_blocked = True
             reject_note = "Низкий индекс доверия к ликвидности стакана LBI < 0.55 (риск спуфинга)"
-        elif (
-            "MR" in signal.strategy_id
-            and ctx.screener.adx_1h >= 35.0
-            and (
-                (is_long and ctx.screener.mtf_bias == "BEARISH_TREND")
-                or (not is_long and ctx.screener.mtf_bias == "BULLISH_TREND")
-            )
+        elif is_range_mr and ctx.screener.adx_1h >= 35.0 and (
+            (is_long and ctx.screener.mtf_bias == "BEARISH_TREND")
+            or (not is_long and ctx.screener.mtf_bias == "BULLISH_TREND")
         ):
             conflict_blocked = True
             reject_note = f"Запрет контртренда против сильного импульса ADX(1H)={ctx.screener.adx_1h:.1f}"
+        elif is_breakout_like and (
+            (is_long and vwap_z >= 2.6) or (not is_long and vwap_z <= -2.6)
+        ):
+            conflict_blocked = True
+            reject_note = f"Анти-чейзинг: вход в пробой на экстремальном растяжении VWAP ({vwap_z:+.2f}σ)"
+        elif str(signal.timeframe) in ("5", "15") and (
+            (is_long and ctx.micro.weighted_obi_top5 <= -0.35)
+            or (not is_long and ctx.micro.weighted_obi_top5 >= 0.35)
+        ):
+            conflict_blocked = True
+            reject_note = (
+                f"Сильное сопротивление в стакане L2 против входа "
+                f"(Weighted OBI={ctx.micro.weighted_obi_top5:+.2f})"
+            )
 
         verdict = "APPROVED" if (signal.passed_ml_filter and not conflict_blocked and signal.debate_verdict != "REJECTED") else "REJECTED"
         summary_parts = [

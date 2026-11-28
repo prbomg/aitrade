@@ -14,7 +14,7 @@ class SmartLimitChaser:
         self.strict_post_only = False
         self.max_attempts = 2
         self.step_wait_sec = 1.5
-        self.max_chase_drift_pct = 0.60
+        self.max_chase_drift_pct = 0.30
         default_stats = {
             "total_orders": 0,
             "maker_filled": 0,
@@ -69,6 +69,16 @@ class SmartLimitChaser:
         price = bid if side == "Buy" else ask
         if abs(price / ref_price - 1) * 100 > self.max_chase_drift_pct:
             raise ExchangeError("Цена ушла от сигнала")
+        # Проверка сохранности R:R относительно планового сигнала (не входим при деградации R:R > 20%)
+        planned_sl = abs(float(ref_price) - float(stop_loss))
+        planned_tp = abs(float(take_profit) - float(ref_price))
+        actual_sl = abs(float(price) - float(stop_loss))
+        actual_tp = abs(float(take_profit) - float(price))
+        if planned_sl > 1e-9 and actual_sl > 1e-9:
+            planned_rr = planned_tp / planned_sl
+            actual_rr = actual_tp / actual_sl
+            if planned_rr >= 1.1 and actual_rr < 0.80 * planned_rr:
+                raise ExchangeError(f"Дрейф цены ухудшил R:R ({actual_rr:.2f} < {0.80 * planned_rr:.2f})")
         effective_link_id = order_link_id or ("at-" + uuid.uuid4().hex[:30])
         payload = {
             "category": "linear",

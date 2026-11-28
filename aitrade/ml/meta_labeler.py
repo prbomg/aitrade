@@ -284,6 +284,8 @@ class WalkForwardMetaLabeler:
             "B7_FUNDING_SQUEEZE_MOMENTUM",
             "C2_MTF_COMBO_BREAKOUT",
             "C3_ENSEMBLE_VOTE_2OF3",
+            "MR1_EXTREME_FLUSH",
+            "S2_LIQUIDITY_SWEEP_RECLAIM",
         ):
             self._candidate_samples = []
             return [], [], []
@@ -650,7 +652,14 @@ class WalkForwardMetaLabeler:
             signal.expected_return_pct = exp_ret
             signal.cost_threshold_pct = cost_threshold_pct
             signal.dissimilarity_index = di_value
-            signal.passed_ml_filter = bool(is_wfa_ok and di_value <= self.di_threshold and target_tp1_pct >= cost_threshold_pct)
+            # Even in cold-start/Demo Lab, block signals whose empirical E[R] <= 0 when >= 15 real trades exist
+            cold_ev_ok = (exp_ret > 0.0) if len(X_train) >= 15 else True
+            signal.passed_ml_filter = bool(
+                is_wfa_ok
+                and cold_ev_ok
+                and di_value <= self.di_threshold
+                and target_tp1_pct >= cost_threshold_pct
+            )
             return signal
 
         p_cal, backend = self.fit_predict_calibrated_prob(X_train, y_train, intervals, x_new)

@@ -129,7 +129,8 @@
     "portfolio_cap_usdt": 50000.0,
     "max_concurrent_positions": 20,
     "admit_experimental_strategies": [
-      "B2_DONCHIAN_INTRADAY",
+      "MR1_EXTREME_FLUSH",
+      "S2_LIQUIDITY_SWEEP_RECLAIM",
       "B4_ORB_SESSION_BREAKOUT",
       "B5_OI_TREND_EXPANSION",
       "B6_EMA_PULLBACK_TREND",
@@ -137,8 +138,7 @@
       "T2_RS_BTC_BREAKOUT",
       "T3_KELTNER_TREND_4H",
       "C2_MTF_COMBO_BREAKOUT",
-      "C3_ENSEMBLE_VOTE_2OF3",
-      "S1_TREND_RETEST"
+      "C3_ENSEMBLE_VOTE_2OF3"
     ]
   },
   "offline_simulation": false

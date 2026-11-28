@@ -220,12 +220,14 @@ class SmartPositionManager:
                                 record['tp1_link']='tp-'+uuid.uuid4().hex[:30]
                 strat = intent["strategy_id"]
                 pure_sltp_ids = (
-                    "S1_TREND_RETEST", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY",
+                    "S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH",
+                    "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY",
                     "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION",
                     "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
                     "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H",
                     "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3",
                 )
+                is_4h_swing = any(x in strat for x in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"))
                 is_s1 = any(x in strat for x in pure_sltp_ids)
                 is_s3 = "S3_VWAP_RANGE" in strat
                 is_booster = strat.startswith("BOOSTER:") or any(x in strat for x in pure_sltp_ids)
@@ -243,13 +245,33 @@ class SmartPositionManager:
                     record["initial_sl"]=float(intent.get("sl") or sl)
                 init_sl=float(record.get("initial_sl") or sl)
                 risk_pct=(abs(avg-init_sl)/avg)*100.0 if (avg>0 and init_sl>0) else self.breakeven_trigger_pct
+                move_r = (move / risk_pct) if risk_pct > 1e-6 else 0.0
                 be_trigger=max(self.breakeven_trigger_pct,risk_pct*1.0)
-                # S1/B1 и S3 работают по чистому SL/TP без раннего БУ/трейлинга (1:1 с WFA MFE/MAE)
-                if not (is_s3 or is_s1) and move>=be_trigger:
+                atr15_raw=float(((intent.get("signal_context") or {}).get("features") or {}).get("atr15") or 0.0)
+                atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else 0.0
+                # Asymmetric Ratchet Protection для интрадей/свинг стратегий:
+                # до +1.45R (интрадей) / +2.0R (4h) позиция дышит свободно; после — перенос SL в BE+0.15R
+                # и широкий волатильностный трейлинг после +2.2R (интрадей) / +3.0R (4h).
+                if is_s1:
+                    ratchet_be_r = 2.0 if is_4h_swing else 1.45
+                    ratchet_trail_r = 3.0 if is_4h_swing else 2.2
+                    if move_r >= ratchet_be_r and not be:
+                        spec = self.get_spec(sym)
+                        lock_frac = max(self.fee_buffer_pct, 0.0020, (risk_pct / 100.0) * 0.20)
+                        be_lock_px = avg * (1.0 + lock_frac) if side == "Buy" else avg * (1.0 - lock_frac)
+                        be_str = self.fmt_step(be_lock_px, spec["tick_size"], round_down=False)
+                        resp_be = self.signed_post("/v5/position/trading-stop", {
+                            "category": "linear", "symbol": sym, "stopLoss": be_str, "tpslMode": "Full", "positionIdx": int(idx)
+                        })
+                        if resp_be.get("retCode") == 0:
+                            actions.append({"ok": True, "symbol": sym, "action": "RATCHET_BE+0.15R"})
+                    if move_r >= ratchet_trail_r and float(p.get("trailingStop") or 0) <= 0:
+                        trail_step = max(2.5, 2.2 * atr15_pct) if is_4h_swing else max(1.4, 1.8 * atr15_pct)
+                        self.activate_trailing_stop(sym, mark, trail_step, idx)
+                        actions.append({"ok": True, "symbol": sym, "action": "RATCHET_TRAILING"})
+                elif not is_s3 and move>=be_trigger:
                     if not be:
                         self.move_sl_to_breakeven(sym,side,avg,idx);actions.append({"ok":True,"symbol":sym,"action":"BREAKEVEN"})
-                    atr15_raw=float(((intent.get("signal_context") or {}).get("features") or {}).get("atr15") or 0.0)
-                    atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else 0.0
                     trail_ready = (move >= risk_pct * (1.8 if is_booster else 1.3))
                     trail_step = max(self.trailing_step_pct, 1.5, 1.8 * atr15_pct) if is_booster else max(self.trailing_step_pct, 0.85)
                     if trail_ready and float(p.get("trailingStop") or 0)<=0:

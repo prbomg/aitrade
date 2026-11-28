@@ -76,37 +76,49 @@ def generate_ema_pullback_signal(
     if side is None:
         return None
 
-    stop_dist = max(atr_15m * 1.35, entry * 0.0070)
+    # Структурный стоп строго за локальный экстремум отката (последние 2 свечи) + буфер 0.2*ATR
+    if side == "Buy":
+        pullback_extreme = min(last_bar.low, prev_bar.low)
+        struct_dist = max(0.0, entry - (pullback_extreme - 0.2 * atr_15m))
+    else:
+        pullback_extreme = max(last_bar.high, prev_bar.high)
+        struct_dist = max(0.0, (pullback_extreme + 0.2 * atr_15m) - entry)
+
+    stop_dist = max(atr_15m * 1.4, entry * 0.0075, struct_dist)
     stop_pct = stop_dist / entry
     if stop_pct > 0.035:
         return None
 
-    sl = entry - stop_dist if side == "Buy" else entry + stop_dist
-    tp = entry + stop_dist * tp_rr if side == "Buy" else entry - stop_dist * tp_rr
-    if sl <= 0 or tp <= 0:
+    entry_px = entry * 0.9997 if side == "Buy" else entry * 1.0003
+    sl = entry_px - stop_dist if side == "Buy" else entry_px + stop_dist
+    tp1 = entry_px + stop_dist * 1.5 if side == "Buy" else entry_px - stop_dist * 1.5
+    tp2 = entry_px + stop_dist * min(tp_rr, 2.6) if side == "Buy" else entry_px - stop_dist * min(tp_rr, 2.6)
+    if sl <= 0 or tp1 <= 0 or tp2 <= 0:
         return None
 
     return TradeSignal(
         symbol=symbol,
         strategy_id="B6_EMA_PULLBACK_TREND",
-        strategy_name="EMA21 Pullback Trend 15m (Demo Lab)",
+        strategy_name="EMA21 Structural Pullback 15m (PostOnly)",
         timeframe="15",
         side=side,
-        order_type="Market",
-        entry_price=round(entry, 6),
+        order_type="Limit",
+        entry_price=round(entry_px, 6),
         stop_loss=round(sl, 6),
-        take_profit_1=round(tp, 6),
-        take_profit_2=round(tp, 6),
-        base_winrate_est=0.48,
+        take_profit_1=round(tp1, 6),
+        take_profit_2=round(tp2, 6),
+        base_winrate_est=0.52,
         rationale=[
-            f"Откат к EMA21 в 4h-тренде (ADX1h={adx_1h:.1f}, RSI {rsi_prev:.1f}->{rsi_now:.1f})",
-            f"Pure SL/TP ({tp_rr:.1f}R), SL={stop_pct * 100:.2f}%, Hold<={max_hold_hours}ч",
+            f"Структурный откат к EMA21 в 4h-тренде (ADX1h={adx_1h:.1f}, RSI {rsi_prev:.1f}->{rsi_now:.1f})",
+            f"PostOnly Limit, SL за экстремум отката ({stop_pct * 100:.2f}%), TP1=1.5R / TP2={min(tp_rr, 2.6):.1f}R, Hold<={max_hold_hours}ч",
         ],
-        invalidation_rule=f"Pure SL/TP ({tp_rr:.1f}R) или закрытие через {max_hold_hours}ч",
+        invalidation_rule=f"SL за экстремум отката; Ratchet BE +0.15R при +1.45R; MaxHold={max_hold_hours}ч",
         features={
-            "post_only": 0.0,
+            "post_only": 1.0,
+            "retest_ttl_bars": 2.0,
+            "max_hold_bars": float(max_hold_hours * 4),
             "adx_1h": round(adx_1h, 2),
             "rsi_14": round(rsi_now, 2),
-            "atr_15m_pct": round((atr_15m / entry) * 100.0, 3),
+            "atr_15m_pct": round((atr_15m / entry_px) * 100.0, 3),
         },
     )
