@@ -31,7 +31,214 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.28-intraday.60"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.61"
+
+STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
+    "T1_DONCHIAN_TSMOM": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 1 · WFA PASSED",
+        "timeframe": "4h",
+        "max_hold": "до 10 дней",
+        "order_type": "Market / Chaser",
+        "desc": "Многодневный трендовый пробой Donchian 20/40/80 с vol-scaling таргетингом волатильности и целевым профилем 8R.",
+        "entry_rule": "Закрытие свежей 4h-свечи за границами канала Donchian 20/40/80 при подтверждённом TSMOM-импульсе.",
+        "filters_rule": "Coarse Regime Gate (HMM Vol), Fresh Bar Gate 4h, Entry Drift <= 0.35R, таргетинг волатильности vol_scale.",
+        "exit_rule": "Стоп по ATR, тейк 8R, Asymmetric Ratchet (защита БУ+0.20R с +2.0R), макс. удержание 10 суток.",
+        "target_profile": "Трендовый хвост · плановый WR 32–40%, целевой R:R до 1:8",
+    },
+    "B1_SQUEEZE_BREAKOUT": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · WFA PASSED",
+        "timeframe": "15m / 1h",
+        "max_hold": "до 18 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Пробой волатильного сжатия Bollinger/Keltner + Supertrend с фильтром выходных NoWeekendChop и Maker-исполнением.",
+        "entry_rule": "Выход полос Боллинджера из канала Кельтнера (Squeeze Release) с импульсом гистограммы и 1h Supertrend.",
+        "filters_rule": "NoWeekendChop (блокировка сб/вс флэта), RVOL >= 1.25, Debate Council, PostOnly (0.02% комиссия).",
+        "exit_rule": "Фиксированный SL за базой сжатия, TP 2.4R–3.0R, Asymmetric Ratchet в БУ+0.20R от +1.45R, лимит 18ч.",
+        "target_profile": "Импульсный пробой · плановый WR 42–48%, R:R 1:2.5",
+    },
+    "MR1_EXTREME_FLUSH": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 1 · Intraday 60",
+        "timeframe": "1h",
+        "max_hold": "до 12 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Контртрендовый выкуп кульминационных сквизов и каскадных ликвидаций (VWAP Z >= 2.2 + RSI + высокое закрытие бара).",
+        "entry_rule": "Экстремальное отклонение от сессионного VWAP (|Z| >= 2.2), истощение RSI (<30 / >70) и разворотный CLV закрытия 1h-свечи.",
+        "filters_rule": "Блокировка против парового катка ADX > 38 без сквиза фандинга, вход строго Limit PostOnly (Maker 0.02%).",
+        "exit_rule": "SL 1.25 ATR за пиком выноса, быстрый возврат к среднему TP 1.9R, Asymmetric Ratchet +1.45R, Time-Stop 12ч.",
+        "target_profile": "Mean Reversion · исторический WR ~53.5%, R:R 1:1.9",
+    },
+    "S2_LIQUIDITY_SWEEP_RECLAIM": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 1 · Intraday 60",
+        "timeframe": "1h / 4h",
+        "max_hold": "до 18 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Ложный закол (SFP / Liquidity Sweep) 20-часового экстремума с возвратом внутрь диапазона по направлению 4h-структуры.",
+        "entry_rule": "Тень 1h-свечи снимает стопы за 20-часовым High/Low (закол >= 0.15 ATR), а тело закрывается обратно внутри уровня.",
+        "filters_rule": "Согласие с 4h EMA50 или перекос фандинга против толпы, сильный CLV хвоста, исполнение Limit PostOnly.",
+        "exit_rule": "Короткий стоп за кончиком тени выноса + 0.35 ATR, TP 2.2R внутри диапазона, Ratchet +1.45R, лимит 18ч.",
+        "target_profile": "SFP Reclaim · проверенный WR ~57.8% (+0.32R), R:R 1:2.2",
+    },
+    "B6_EMA_PULLBACK_TREND": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · Live Leader",
+        "timeframe": "15m / 1h / 4h",
+        "max_hold": "до 12 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Откат к динамической зоне EMA21 в устойчивом 4h-тренде (1h ADX 22–45) с подтверждением разворота на 15m.",
+        "entry_rule": "Коррекция цены к 1h EMA21 по направлению старшего 4h-тренда с отбойной свечой подтверждения.",
+        "filters_rule": "1h ADX в здоровом трендовом коридоре 22–45 (защита от позднего входа на излёте ADX > 45), анти-перегрев.",
+        "exit_rule": "SL за локальным экстремумом отката, TP 2.2R, Asymmetric Ratchet БУ+0.20R при +1.45R, лимит 12ч.",
+        "target_profile": "Лидер портфеля в Real Demo и Shadow · WR 43–48%, PF 1.3–1.7",
+    },
+    "B4_ORB_SESSION_BREAKOUT": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 2 · Live Positive",
+        "timeframe": "15m",
+        "max_hold": "до 8 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Пробой диапазона открытия ключевых мировых сессий (Азия 00:00, Европа 07:00, США 13:00 UTC) на повышенном объёме.",
+        "entry_rule": "Импульсный выход из первого часа сессионного диапазона (Opening Range Breakout) с закрытием тела за уровнем.",
+        "filters_rule": "Всплеск относительного объёма RVOL, фильтр спреда <= 8–20 bps, BTC Regime Guard и контроль корреляции сектора.",
+        "exit_rule": "SL за серединой/границей ORB-коробки, TP 2.0R–2.4R, Asymmetric Ratchet +1.45R, жёсткий выход через 8ч.",
+        "target_profile": "Сессионный импульс · WR 40–46%, R:R 1:2.1",
+    },
+    "T2_RS_BTC_BREAKOUT": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 2 · BTC Guard Alpha",
+        "timeframe": "1h",
+        "max_hold": "до 48 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Пробой альткоинов-лидеров/аутсайдеров с выраженной относительной силой (Relative Strength >= 2.2%) против BTC.",
+        "entry_rule": "Покупка топ-лидеров сильнее BTC при пробое локального максимума (или шорт слабейших аутсайдеров при слабости рынка).",
+        "filters_rule": "Обязательный фильтр BTC Regime Guard (даёт основной альфа-перевес в Real Demo), Fresh Bar 1h, R:R >= 1.5.",
+        "exit_rule": "SL по 1h ATR, среднесрочный TP до 3.0R, защита Ratchet в БУ+0.20R от +2.0R, удержание до 48ч.",
+        "target_profile": "Относительная сила к BTC · Demo PF > 2.0 с включённым BTC Guard",
+    },
+    "B7_FUNDING_SQUEEZE_MOMENTUM": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 2 · Intraday 60",
+        "timeframe": "1h",
+        "max_hold": "до 18 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Контр-фандинговый сквиз: вход по пробою 4h при перекосе фандинга и накопленном открытом интересе против толпы.",
+        "entry_rule": "Пробой ценового уровня против перегруженной стороны фандинга (шортокрыл при отрицательной ставке и наоборот).",
+        "filters_rule": "Ужесточённый порог фандинга |FR| >= 0.012% + подтверждение импульса и притока OI.",
+        "exit_rule": "SL за базой импульса, TP 2.5R на каскаде ликвидаций, Asymmetric Ratchet +1.45R, лимит 18ч.",
+        "target_profile": "Сквиз позиционирования · высокий R:R на каскадных движениях",
+    },
+    "C3_ENSEMBLE_VOTE_2OF3": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 2 · Комбо",
+        "timeframe": "15m–4h",
+        "max_hold": "до 24 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Ансамблевое голосование независимых семейств: вход только при согласии >= 2 некоррелированных стратегий на монете.",
+        "entry_rule": "Одновременный сигнал в одну сторону минимум от двух независимых семейств (Trend / Squeeze / Sweep / Mean-Rev).",
+        "filters_rule": "Дедупликация коррелированных пробоев (одна группа = 1 голос), проверка ML Meta-Labeler и Совета Агентов.",
+        "exit_rule": "Агрегированный SL по наиболее защищённому уровню, TP 3.0R–3.5R, Ratchet +2.0R, лимит 24ч.",
+        "target_profile": "Мульти-стратегийный консенсус · сниженная частота, повышенная селективность",
+    },
+    "C2_MTF_COMBO_BREAKOUT": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 3 · Demo Lab",
+        "timeframe": "15m / 1h / 4h",
+        "max_hold": "до 36 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Мультитаймфреймовый комбо-пробой: 4h тренд + относительная сила к BTC + позиция относительно VWAP + 8h пробой.",
+        "entry_rule": "Совпадение направления 4h-тренда, положения над/под VWAP и пробоя 8-часовой консолидации.",
+        "filters_rule": "Fresh Bar Gate (запрет входа внутри незакрытого бара), Entry Drift <= 0.35R, лимит корреляции сектора.",
+        "exit_rule": "SL по волатильности 1h, TP 2.8R, защита Ratchet +2.0R, удержание до 36ч.",
+        "target_profile": "MTF-синхронизация · тестируется с фильтром свежей свечи v60",
+    },
+    "T3_KELTNER_TREND_4H": {
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 3 · Demo Lab",
+        "timeframe": "4h",
+        "max_hold": "до 7 дней",
+        "order_type": "Market / Chaser",
+        "desc": "Среднесрочный пробой 4h канала Кельтнера (EMA20 ± 2.2·ATR) с фильтрацией рыночного режима.",
+        "entry_rule": "Закрытие 4h-свечи за внешней границей канала Кельтнера (EMA20 ± 2.2 ATR) при растущем ADX.",
+        "filters_rule": "Fresh Bar Gate 4h (исключает повторные перезаходы внутри одной 4h-свечи), Coarse Regime Gate.",
+        "exit_rule": "Широкий свинговый SL за средней линией EMA20, TP до 4R–5R, Ratchet +2.0R, удержание до 7 суток.",
+        "target_profile": "Свинг 4h · плановый WR 35–42%, R:R 1:3.5+",
+    },
+    "B5_OI_TREND_EXPANSION": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 3 · Demo Lab",
+        "timeframe": "15m",
+        "max_hold": "до 12 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Пробой 20-барного диапазона с одновременным притоком открытого интереса (ΔOI >= +1.2%).",
+        "entry_rule": "Пробой локальной базы 15m, сопровождаемый реальным притоком новых денег во фьючерсный OI.",
+        "filters_rule": "Прирост OI >= +1.2%, фильтр экстремального встречного фандинга <= 0.05%, живой поток BBO.",
+        "exit_rule": "SL за границей пробитой базы, TP 2.2R, Asymmetric Ratchet +1.45R, удержание до 12ч.",
+        "target_profile": "Импульс на притоке OI · наблюдение в Demo Lab",
+    },
+    "S1_TREND_RETEST": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 3 · Demo Lab",
+        "timeframe": "15m / 1h",
+        "max_hold": "до 18 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Лимитный ретест пробитого зеркального уровня по тренду с исполнением строго Maker (0.02%).",
+        "entry_rule": "Возврат цены к ранее пробитому уровню сопротивления/поддержки и лимитный вход от зоны ретеста.",
+        "filters_rule": "Исполнение PostOnly (TTL лимитной заявки 45 мин), R:R Drift Guard <= 0.30%, согласие 1h-тренда.",
+        "exit_rule": "Короткий SL за уровнем ретеста, TP 2.4R, Asymmetric Ratchet +1.45R, макс. время в сделке 18ч.",
+        "target_profile": "Лимитный ретест · низкие комиссии Maker, высокий R:R",
+    },
+    "B2_DONCHIAN_INTRADAY": {
+        "contour": "Разгон (Архив)",
+        "tier": "Отключена (v60)",
+        "timeframe": "1h / 4h",
+        "max_hold": "до 18 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Внутридневной пробой 12h/24h канала Donchian (отключена в v60 из-за низкой эффективности на пиле альткоинов).",
+        "entry_rule": "Пробой 12h/24h ценового канала Donchian на часовом таймфрейме.",
+        "filters_rule": "Выведена из списка активных стратегий в релизе v60 (заменена на S2_LIQUIDITY_SWEEP_RECLAIM).",
+        "exit_rule": "Новые входы заблокированы; историческая статистика сохранена для сравнения.",
+        "target_profile": "Архив · оставлена только в историческом отчёте",
+    },
+    "B3_VWAP_MOMENTUM_IMPULSE": {
+        "contour": "Разгон (Архив)",
+        "tier": "Отключена",
+        "timeframe": "15m / 1h",
+        "max_hold": "до 8 часов",
+        "order_type": "Market / Chaser",
+        "desc": "Импульсный отрыв от сессионного VWAP (отключена после провала живого теста: WR ~24.5%, PF 0.50–0.56).",
+        "entry_rule": "Ускорение цены от сессионного VWAP на 15m.",
+        "filters_rule": "Выведена в архив по результатам живой телеметрии Shadow и Real Demo.",
+        "exit_rule": "Новые сделки не открываются.",
+        "target_profile": "Архив · эталон отбраковки неэффективной гипотезы",
+    },
+    "S3_VWAP_RANGE": {
+        "contour": "Автотрейдинг (Архив)",
+        "tier": "Заблокирована WFA",
+        "timeframe": "15m",
+        "max_hold": "до 4 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Возврат к сессионному VWAP во флэте 15m (отключена WFA Gatekeeper, заменена на 1h MR1_EXTREME_FLUSH).",
+        "entry_rule": "Отклонение от 15m VWAP в боковике.",
+        "filters_rule": "Заблокирована WFA Gatekeeper из-за комиссионного шума на 15m.",
+        "exit_rule": "Новые сделки не открываются.",
+        "target_profile": "Архив WFA · заменена старшей стратегией MR1 (1h)",
+    },
+    "AUTOTRADE_MOMENTUM_FUNDING": {
+        "contour": "Автотрейдинг (Архив)",
+        "tier": "Заблокирована WFA",
+        "timeframe": "1h",
+        "max_hold": "до 8 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Кросс-секционный моментум + фандинг ранней версии (отключена WFA Gatekeeper).",
+        "entry_rule": "Ранжирование моментума и фандинга 1h.",
+        "filters_rule": "Заблокирована WFA Gatekeeper.",
+        "exit_rule": "Новые сделки не открываются.",
+        "target_profile": "Архив WFA",
+    },
+}
 
 
 def is_protective_order(order: Dict[str, Any]) -> bool:
@@ -539,6 +746,9 @@ class ControlCenterState:
         self.started_at=time.time()
         manifest_path=BASE_DIR/"release-manifest.json"
         self.release_manifest=json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+        self.release_built_ms = self._parse_manifest_built_ms(self.release_manifest, fallback_s=self.started_at)
+        self._ml_samples_cache: Dict[str, Any] = {}
+        self._ml_samples_ts: float = 0.0
         self.settings = load_settings()
         self.engine = AITradeCombineEngine(self.settings)
         self.bybit = BybitV5DirectController(self.engine)
@@ -623,6 +833,11 @@ class ControlCenterState:
         self.position_sources: Dict[str, str] = saved.get("position_sources", {})
         self.position_opened_ts: Dict[str, float] = saved.get("position_opened_ts", {})
         self.paused_strategies: List[str] = list(saved.get("paused_strategies") or [])
+        self.analytics_checkpoint_ms: int = int(saved.get("analytics_checkpoint_ms", 0) or 0)
+        self.analytics_checkpoint_label: str = str(saved.get("analytics_checkpoint_label", "") or "")
+        if "demo_lab_override" in saved and isinstance(saved.get("demo_lab_override"), bool):
+            self.settings.setdefault("demo_lab", {})["enabled"] = bool(saved["demo_lab_override"])
+            self.regime_guard.demo_lab_enabled = self._is_demo_lab_active()
 
         self.manual_prefs = saved.get("manual_prefs", {
             "symbol": "BTCUSDT", "order_type": "Market", "qty": 0.02, "tp_pct": 1.6, "sl_pct": 0.8,
@@ -707,6 +922,9 @@ class ControlCenterState:
                 "position_sources": dict(self.position_sources),
                 "position_opened_ts": dict(self.position_opened_ts),
                 "paused_strategies": list(getattr(self, "paused_strategies", []) or []),
+                "analytics_checkpoint_ms": int(getattr(self, "analytics_checkpoint_ms", 0) or 0),
+                "analytics_checkpoint_label": str(getattr(self, "analytics_checkpoint_label", "") or ""),
+                "demo_lab_override": bool((self.settings.get("demo_lab") or {}).get("enabled", False)),
                 "manual_prefs": dict(self.manual_prefs),
                 "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
@@ -714,6 +932,60 @@ class ControlCenterState:
         finally:
             if lock is not None:
                 lock.release()
+
+    @staticmethod
+    def _parse_manifest_built_ms(manifest: Dict[str, Any], fallback_s: float) -> int:
+        raw = str((manifest or {}).get("built_at") or "").strip()
+        if raw:
+            try:
+                iso_s = raw.replace("Z", "+00:00")
+                return int(datetime.fromisoformat(iso_s).timestamp() * 1000)
+            except Exception:
+                pass
+        return int(fallback_s * 1000)
+
+    def resolve_period_since_ms(self, period: Optional[str] = None) -> Tuple[str, Optional[int]]:
+        p = str(period or "all").strip().lower()
+        now_ms = int(time.time() * 1000)
+        if p == "24h":
+            return "24h", now_ms - 86_400_000
+        if p == "7d":
+            return "7d", now_ms - 7 * 86_400_000
+        if p == "release":
+            b_ms = int(getattr(self, "release_built_ms", 0) or 0)
+            return "release", (b_ms if b_ms > 0 else int(getattr(self, "started_at", time.time()) * 1000))
+        if p == "checkpoint":
+            cp_ms = int(getattr(self, "analytics_checkpoint_ms", 0) or 0)
+            return ("checkpoint", cp_ms) if cp_ms > 0 else ("all", None)
+        return "all", None
+
+    def _load_ml_sample_counts(self) -> Dict[str, Any]:
+        now_t = time.time()
+        cached = getattr(self, "_ml_samples_cache", None)
+        if cached and (now_t - float(getattr(self, "_ml_samples_ts", 0.0))) < 30.0:
+            return cached
+        p = BASE_DIR / "data" / "ml_samples_v2.json"
+        by_s: Dict[str, int] = {}
+        total_n = 0
+        if p.exists():
+            try:
+                raw_data = json.loads(p.read_text(encoding="utf-8"))
+                samples = raw_data.get("samples", raw_data) if isinstance(raw_data, dict) else raw_data
+                if isinstance(samples, list):
+                    for item in samples:
+                        if not isinstance(item, dict):
+                            continue
+                        total_n += 1
+                        s_raw = str(item.get("strategy_id") or item.get("strategy") or "").strip()
+                        s_clean = s_raw.split(":", 1)[1].strip() if ":" in s_raw else s_raw
+                        if s_clean:
+                            by_s[s_clean] = by_s.get(s_clean, 0) + 1
+            except Exception:
+                pass
+        out = {"total_samples": total_n, "min_required_per_strategy": 20, "by_strategy": by_s}
+        self._ml_samples_cache = out
+        self._ml_samples_ts = now_t
+        return out
 
     def mark_position_source(self, symbol: str, source_tag: str) -> None:
         lock = getattr(self, "_state_save_lock", None)
@@ -1422,13 +1694,47 @@ class ControlCenterState:
                 "guard":guard,"snapshot_age_sec":round(age,1) if age is not None else None,
                 "snapshot_error":self._snapshot_error,"readiness_errors":reasons}
 
-    def cached_state(self):
-        with self._snapshot_lock:result=copy.deepcopy(self._snapshot)
-        result['health']=self.health()
-        result['manual_task']=dict(self.manual_task)
-        ap=result.setdefault('autopilot',{})
-        ap.update(booster_enabled=self.autopilot_booster_enabled,core_enabled=self.autopilot_core_enabled,any_enabled=self.autopilot_booster_enabled or self.autopilot_core_enabled,booster_cycles_done=self.booster_cycles_done,core_cycles_done=self.core_cycles_done,next_in_sec=max(0,int(self.autopilot_interval_sec-(time.time()-self._last_auto_ts))))
-        result['logs']=self._get_logs_copy()
+    def cached_state(self, period: str = "all"):
+        with self._snapshot_lock:
+            result = copy.deepcopy(self._snapshot)
+        result['health'] = self.health()
+        result['manual_task'] = dict(self.manual_task)
+        ap = result.setdefault('autopilot', {})
+        ap.update(
+            booster_enabled=self.autopilot_booster_enabled,
+            core_enabled=self.autopilot_core_enabled,
+            any_enabled=self.autopilot_booster_enabled or self.autopilot_core_enabled,
+            booster_cycles_done=self.booster_cycles_done,
+            core_cycles_done=self.core_cycles_done,
+            next_in_sec=max(0, int(self.autopilot_interval_sec - (time.time() - self._last_auto_ts))),
+        )
+        result['logs'] = self._get_logs_copy()
+        norm_p, since_ms = self.resolve_period_since_ms(period)
+        rel_ver = getattr(self, "release_manifest", {}).get("version", DEFAULT_RELEASE_VERSION)
+        result['analytics_meta'] = {
+            "period": norm_p,
+            "since_ms": since_ms,
+            "release_version": rel_ver,
+            "release_built_ms": int(getattr(self, "release_built_ms", 0) or 0),
+            "checkpoint_ms": int(getattr(self, "analytics_checkpoint_ms", 0) or 0),
+            "checkpoint_label": str(getattr(self, "analytics_checkpoint_label", "") or ""),
+        }
+        result.setdefault("strategy_catalog", STRATEGY_CATALOG)
+        result["ml_sample_counts"] = self._load_ml_sample_counts()
+        if since_ms is not None and since_ms > 0:
+            try:
+                active_ledgers = [("autotrade", self.bybit.ledger)]
+                b_ctrl_p = getattr(self, "booster_bybit", self.bybit)
+                if b_ctrl_p is not self.bybit and hasattr(b_ctrl_p, "ledger"):
+                    active_ledgers.append(("booster", b_ctrl_p.ledger))
+                result["live_strategy_metrics"] = compute_live_strategy_metrics(active_ledgers, since_ms=since_ms)
+            except Exception:
+                pass
+            if hasattr(self, "shadow_engine"):
+                try:
+                    result["shadow_lab"] = self.shadow_engine.get_summary(self._live_bbo_map(), since_ts=since_ms / 1000.0)
+                except Exception:
+                    pass
         return result
 
     def refresh_funding_rates(self) -> bool:
@@ -2010,6 +2316,16 @@ class ControlCenterState:
             "strategy_funnel_24h": funnel_summary,
             "live_strategy_metrics": live_strategy_metrics,
             "shadow_lab": shadow_summary,
+            "strategy_catalog": STRATEGY_CATALOG,
+            "ml_sample_counts": self._load_ml_sample_counts(),
+            "analytics_meta": {
+                "period": "all",
+                "since_ms": None,
+                "release_version": getattr(self, "release_manifest", {}).get("version", DEFAULT_RELEASE_VERSION),
+                "release_built_ms": int(getattr(self, "release_built_ms", 0) or 0),
+                "checkpoint_ms": int(getattr(self, "analytics_checkpoint_ms", 0) or 0),
+                "checkpoint_label": str(getattr(self, "analytics_checkpoint_label", "") or ""),
+            },
             "settings": {
                 "order_type": self.settings.get("execution", {}).get("order_type", "Market"),
                 "max_leverage": self.max_leverage,
@@ -2018,6 +2334,7 @@ class ControlCenterState:
                 "sound_alerts_enabled": self.sound_alerts_enabled,
                 "core_pairs": self.settings.get("universe", {}).get("core_pairs", []),
                 "demo_lab_enabled": self._is_demo_lab_active(),
+                "demo_lab_configured": bool((self.settings.get("demo_lab") or {}).get("enabled", False)),
                 "demo_lab_strategies": list((self.settings.get("demo_lab") or {}).get("admit_experimental_strategies") or []),
                 "paused_strategies": list(getattr(self, "paused_strategies", []) or []),
             },
@@ -2041,28 +2358,15 @@ class ControlCenterState:
             "logs": self._get_logs_copy(),
         }
 
-    def get_strategy_detail(self, strategy_id: str) -> Dict[str, Any]:
+    def get_strategy_detail(self, strategy_id: str, period: str = "all") -> Dict[str, Any]:
         """Полный профиль стратегии для детальной страницы: паспорт, WFA, воронка 24ч, Real Demo и Live Shadow."""
         raw_id = str(strategy_id or "").strip()
         sid = raw_id.split(":", 1)[1].strip() if ":" in raw_id else raw_id
-        catalog = {
-            "T1_DONCHIAN_TSMOM": {"contour": "Автотрейдинг (Core)", "tier": "Tier 1 · WFA PASSED", "timeframe": "4h", "max_hold": "до 10 дней", "order_type": "Market / Chaser", "desc": "Многодневный трендовый пробой Donchian 20/40/80 с vol-scaling таргетингом волатильности и Pure SL/TP (8R)."},
-            "B1_SQUEEZE_BREAKOUT": {"contour": "Разгон (Booster)", "tier": "Tier 1 · WFA PASSED", "timeframe": "15m / 1h", "max_hold": "до 18 часов", "order_type": "Limit PostOnly", "desc": "Пробой волатильного сжатия Bollinger/Keltner + Supertrend с фильтром выходных NoWeekendChop и Pure SL/TP."},
-            "C3_ENSEMBLE_VOTE_2OF3": {"contour": "Автотрейдинг (Core)", "tier": "Tier 2 · Комбо", "timeframe": "15m–4h", "max_hold": "до 24 часов", "order_type": "Market / Chaser", "desc": "Ансамблевое голосование: вход только при совпадении направления сразу ≥2 независимых стратегий на одной монете (Pure SL/TP 3.5R)."},
-            "C2_MTF_COMBO_BREAKOUT": {"contour": "Автотрейдинг (Core)", "tier": "Tier 2 · Комбо", "timeframe": "15m / 1h / 4h", "max_hold": "до 36 часов", "order_type": "Market / Chaser", "desc": "Мультитаймфреймовый комбо-пробой: 4h тренд + относительная сила к BTC + позиция относительно VWAP + 8h пробой."},
-            "B2_DONCHIAN_INTRADAY": {"contour": "Разгон (Booster)", "tier": "Tier 3 · Demo Lab", "timeframe": "1h / 4h", "max_hold": "до 18 часов", "order_type": "Market / Chaser", "desc": "Внутридневной пробой 12h/24h канала Donchian по направлению 4h-тренда на всех 20 парах."},
-            "B3_VWAP_MOMENTUM_IMPULSE": {"contour": "Разгон (Архив)", "tier": "Отключена", "timeframe": "15m / 1h", "max_hold": "до 8 часов", "order_type": "Market / Chaser", "desc": "Импульсный отрыв от сессионного VWAP (отключена после провала живого теста: WR ~24.5%, PF 0.50–0.56)."},
-            "B4_ORB_SESSION_BREAKOUT": {"contour": "Разгон (Booster)", "tier": "Tier 3 · Demo Lab", "timeframe": "15m", "max_hold": "до 8 часов", "order_type": "Market / Chaser", "desc": "Пробой диапазона открытия торговых сессий (Азия 00:00, Европа 07:00, США 13:00 UTC)."},
-            "B5_OI_TREND_EXPANSION": {"contour": "Разгон (Booster)", "tier": "Tier 3 · Demo Lab", "timeframe": "15m", "max_hold": "до 12 часов", "order_type": "Market / Chaser", "desc": "Пробой 20-барного диапазона с одновременным притоком открытого интереса (ΔOI ≥ +1.2%)."},
-            "B6_EMA_PULLBACK_TREND": {"contour": "Разгон (Booster)", "tier": "Tier 3 · Demo Lab", "timeframe": "15m / 1h / 4h", "max_hold": "до 12 часов", "order_type": "Market / Chaser", "desc": "Откат к EMA21 в сильном 4h-тренде (1h ADX ≥ 20) с бычьим/медвежьим отскоком по RSI."},
-            "B7_FUNDING_SQUEEZE_MOMENTUM": {"contour": "Разгон (Booster)", "tier": "Tier 3 · Demo Lab", "timeframe": "1h", "max_hold": "до 18 часов", "order_type": "Market / Chaser", "desc": "Контр-фандинговый сквиз: вход по пробою 4h при перекосе фандинга против толпы."},
-            "T2_RS_BTC_BREAKOUT": {"contour": "Автотрейдинг (Core)", "tier": "Tier 3 · Demo Lab", "timeframe": "1h", "max_hold": "до 48 часов", "order_type": "Market / Chaser", "desc": "Пробой альткоинов-лидеров/аутсайдеров с относительной силой ≥ 2.2% к BTC."},
-            "T3_KELTNER_TREND_4H": {"contour": "Автотрейдинг (Core)", "tier": "Tier 3 · Demo Lab", "timeframe": "4h", "max_hold": "до 7 дней", "order_type": "Market / Chaser", "desc": "Среднесрочный пробой 4h канала Кельтнера (EMA20 ± 2.2·ATR) с удержанием до 7 дней."},
-            "S1_TREND_RETEST": {"contour": "Разгон (Booster)", "tier": "Tier 3 · Demo Lab", "timeframe": "15m / 1h", "max_hold": "до 18 часов", "order_type": "Limit PostOnly", "desc": "Лимитный ретест пробитого уровня по тренду (PostOnly 0.02% Maker)."},
-            "S3_VWAP_RANGE": {"contour": "Автотрейдинг (Архив)", "tier": "Заблокирована WFA", "timeframe": "15m", "max_hold": "до 4 часов", "order_type": "Limit PostOnly", "desc": "Возврат к сессионному VWAP во флэте (отключена WFA Gatekeeper)."},
-            "AUTOTRADE_MOMENTUM_FUNDING": {"contour": "Автотрейдинг (Архив)", "tier": "Заблокирована WFA", "timeframe": "1h", "max_hold": "до 8 часов", "order_type": "Limit PostOnly", "desc": "Кросс-секционный моментум + фандинг (отключена WFA Gatekeeper)."},
-        }
-        snap = self.cached_state()
+        norm_p, since_ms = self.resolve_period_since_ms(period)
+        try:
+            snap = self.cached_state(period=norm_p) if norm_p != "all" else self.cached_state()
+        except TypeError:
+            snap = self.cached_state()
         wfa_map = (snap.get("wfa_validation") or {}).get("strategies") or {}
         funnel_map = (snap.get("strategy_funnel_24h") or {}).get("strategies") or {}
         live_map = (snap.get("live_strategy_metrics") or {}).get("strategies") or {}
@@ -2074,7 +2378,12 @@ class ControlCenterState:
                 b_ctrl_det = getattr(self, "booster_bybit", self.bybit)
                 if b_ctrl_det is not self.bybit and hasattr(b_ctrl_det, "ledger"):
                     detail_ledgers.append(("booster", b_ctrl_det.ledger))
-                full_live = compute_live_strategy_metrics(detail_ledgers, target_strategies=(sid,), trace_limit=None)
+                full_live = compute_live_strategy_metrics(
+                    detail_ledgers,
+                    target_strategies=(sid,),
+                    trace_limit=None,
+                    since_ms=since_ms,
+                )
                 if sid in (full_live.get("strategies") or {}):
                     live_map = dict(live_map)
                     live_map[sid] = full_live["strategies"][sid]
@@ -2094,16 +2403,23 @@ class ControlCenterState:
         ml_list = (snap.get("ml_calibration") or {}).get("strategy_list") or []
         ml_entry = next((m for m in ml_list if str(m.get("strategy_name") or "").lower() == sid.lower()), None)
         shadow_detail = (
-            self.shadow_engine.get_strategy_detail(sid, self._live_bbo_map())
+            self.shadow_engine.get_strategy_detail(
+                sid,
+                self._live_bbo_map(),
+                since_ts=(since_ms / 1000.0 if since_ms else None),
+            )
             if hasattr(self, "shadow_engine")
             else {}
         )
-        demo_exit_counts = {"TP": 0, "SL": 0, "TIME_STOP": 0, "OTHER": 0}
+        demo_exit_counts = {"TP": 0, "RATCHET_BE": 0, "SL": 0, "TIME_STOP": 0, "OTHER": 0}
         for tr in demo_traces:
             if tr.get("status") != "CLOSED":
                 continue
             er = str(tr.get("exit_reason") or "").upper()
-            if er in ("TP", "SL", "TIME_STOP"):
+            pnl_tr = float(tr.get("closed_pnl_usd") or 0.0)
+            if er == "SL" and pnl_tr > 0:
+                demo_exit_counts["RATCHET_BE"] += 1
+            elif er in ("TP", "SL", "TIME_STOP"):
                 demo_exit_counts[er] += 1
             else:
                 demo_exit_counts["OTHER"] += 1
@@ -2115,7 +2431,11 @@ class ControlCenterState:
                 if b_ctrl_d is not self.bybit and hasattr(b_ctrl_d, "ledger"):
                     active_ledgers.append(("booster", b_ctrl_d.ledger))
                 reconciliation = build_shadow_demo_reconciliation(
-                    getattr(self, "shadow_engine", None), active_ledgers, strategy_id=sid, limit=40
+                    getattr(self, "shadow_engine", None),
+                    active_ledgers,
+                    strategy_id=sid,
+                    limit=40,
+                    since_ms=since_ms,
                 )
         except Exception as rec_exc:
             if hasattr(self, "add_log"):
@@ -2126,15 +2446,32 @@ class ControlCenterState:
         wfa_entry = wfa_map.get(sid) or {}
         wfa_passed = bool(wfa_entry.get("wfe_passed", False))
         admitted_demo_lab = bool(demo_lab_on and sid in demo_lab_strats)
-        meta = dict(catalog.get(sid, {"contour": "Стратегия", "tier": "—", "timeframe": "—", "max_hold": "—", "order_type": "—", "desc": "Параметры стратегии загружены из истории исполнения."}))
+        ml_counts_info = self._load_ml_sample_counts()
+        ml_samples_n = int((ml_counts_info.get("by_strategy") or {}).get(sid, 0) or 0)
+        default_meta = {
+            "contour": "Стратегия",
+            "tier": "—",
+            "timeframe": "—",
+            "max_hold": "—",
+            "order_type": "—",
+            "desc": "Параметры стратегии загружены из истории исполнения.",
+            "entry_rule": "По формализованному сигналу стратегии после закрытия свечи.",
+            "filters_rule": "ML Meta-Labeler, Debate Council, BTC Regime Guard и контроль ликвидности.",
+            "exit_rule": "Защитный SL, целевой TP, Asymmetric Ratchet (+1.45R/+2.0R) и Time-Stop.",
+            "target_profile": "Количественный контур KAIROS",
+        }
+        meta = dict(STRATEGY_CATALOG.get(sid, default_meta))
         meta["strategy_id"] = sid
         meta["is_paused"] = sid in paused_set
+        meta["ml_samples_count"] = ml_samples_n
+        meta["ml_samples_target"] = int(ml_counts_info.get("min_required_per_strategy", 20) or 20)
         meta["risk_per_trade"] = "$15 (1.5% от $1,000-пода)" if demo_lab_on else "Консервативный лимит"
         meta["admission_status"] = "WFA_PASSED" if wfa_passed else ("DEMO_LAB" if admitted_demo_lab else "BLOCKED")
         return {
             "ok": True,
             "strategy_id": sid,
             "updated_at": snap.get("timestamp", "—"),
+            "analytics_meta": snap.get("analytics_meta") or {"period": norm_p, "since_ms": since_ms},
             "meta": meta,
             "wfa": wfa_entry,
             "funnel_24h": funnel_map.get(sid) or {},
@@ -2357,16 +2694,27 @@ def create_wsgi_app(state: ControlCenterState):
             start_response("200 OK", headers + [("Content-Type", "application/javascript; charset=utf-8")])
             return [body]
         if method == "GET" and path == "/api/state":
-            payload = json.dumps(state.cached_state(), ensure_ascii=False).encode("utf-8")
+            qs_st = parse_qs(environ.get("QUERY_STRING", ""))
+            period_q = (qs_st.get("period") or ["all"])[0].strip() or "all"
+            try:
+                st_payload = state.cached_state(period=period_q)
+            except TypeError:
+                st_payload = state.cached_state()
+            payload = json.dumps(st_payload, ensure_ascii=False).encode("utf-8")
             start_response("200 OK", headers + [("Content-Type", "application/json; charset=utf-8")])
             return [payload]
         if method == "GET" and path == "/api/strategy_detail":
             qs = parse_qs(environ.get("QUERY_STRING", ""))
             sid = (qs.get("id") or [""])[0].strip()
+            period_sd = (qs.get("period") or ["all"])[0].strip() or "all"
             if not sid:
                 start_response("400 Bad Request", headers + [("Content-Type", "application/json; charset=utf-8")])
                 return [b'{"ok":false,"retMsg":"Missing id"}']
-            payload = json.dumps(state.get_strategy_detail(sid), ensure_ascii=False).encode("utf-8")
+            try:
+                sd_payload = state.get_strategy_detail(sid, period=period_sd)
+            except TypeError:
+                sd_payload = state.get_strategy_detail(sid)
+            payload = json.dumps(sd_payload, ensure_ascii=False).encode("utf-8")
             start_response("200 OK", headers + [("Content-Type", "application/json; charset=utf-8")])
             return [payload]
         if method == "GET" and path == "/api/signal_reconciliation":
@@ -2615,6 +2963,24 @@ def create_wsgi_app(state: ControlCenterState):
                     state.add_log("⏸ ВСЕ автопилоты остановлены пользователем. Открытые позиции под защитой Smart Guard.")
                 elif mode == "emergency_stop":
                     emg_report = state.execute_emergency_stop()
+                elif mode == "set_checkpoint":
+                    state.analytics_checkpoint_ms = int(time.time() * 1000)
+                    lbl_in = str(data.get("label") or datetime.now().strftime("%d.%m %H:%M")).strip()[:40]
+                    state.analytics_checkpoint_label = lbl_in
+                    ret_msg = f"Метка отсчёта аналитики установлена ({lbl_in})"
+                    state.add_log(f"📍 Установлена контрольная точка аналитики: {lbl_in}")
+                elif mode == "clear_checkpoint":
+                    state.analytics_checkpoint_ms = 0
+                    state.analytics_checkpoint_label = ""
+                    ret_msg = "Метка отсчёта аналитики сброшена"
+                    state.add_log("📍 Контрольная точка аналитики сброшена.")
+                elif mode == "toggle_demo_lab":
+                    d_cfg = state.settings.setdefault("demo_lab", {})
+                    new_dl = not bool(d_cfg.get("enabled", False))
+                    d_cfg["enabled"] = new_dl
+                    state.regime_guard.demo_lab_enabled = state._is_demo_lab_active()
+                    ret_msg = "Режим Demo Lab " + ("ВКЛЮЧЕН (допуск экспериментальных стратегий на Demo)" if new_dl else "ВЫКЛЮЧЕН (только WFA PASSED)")
+                    state.add_log("🧪 " + ret_msg)
 
                 state.save_persisted_state()
                 if emg_report is not None:
@@ -2819,7 +3185,7 @@ def create_wsgi_app(state: ControlCenterState):
                     cur_paused = [x for x in cur_paused if x != sid_t]
                 state.paused_strategies = cur_paused
                 state.save_persisted_state()
-                state.add_log(("⏸ Стратегия " + sid_t + " поставлена на паузу из UI.") if want_pause else ("▶️ Стратегия " + sid_t + " возвращена в торги из UI."))
+                state.add_log(("⏸ Стратегия " + sid_t + " полностью остановлена (пауза в Real Demo и Live Shadow).") if want_pause else ("▶️ Стратегия " + sid_t + " включена в Real Demo и Live Shadow."))
                 resp = {"ok": True, "strategy_id": sid_t, "paused": want_pause, "paused_strategies": list(cur_paused)}
             elif path == "/api/cancel_all_orders":
                 res_list = [ctrl.cancel_all_orders() for ctrl in state._active_controllers()]

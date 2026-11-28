@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KAIROS — Quantitative Trading Terminal</title>
+<title>KAIROS — Quantitative Trading & Analytics Terminal</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
 :root { --bg:#090d16; --card:#111827; --card2:#162033; --border:#24324d; --text:#e2e8f0; --muted:#94a3b8; }
 * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
 html, body { margin:0; padding:0; max-width:100%; overflow-x:clip; background:var(--bg); color:var(--text); font-size:13px; }
 
-/* Шапка (компактная, не раздувается по высоте) */
+/* Верхняя шапка — компактная и информативная */
 .topbar { position:sticky; top:0; z-index:200; background:rgba(15,23,42,0.97); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); padding:7px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px 10px; max-width:100%; }
 .brand { font-size:14px; font-weight:800; color:#fff; display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; max-width:100%; }
 .brand-link { display:inline-flex; align-items:center; gap:7px; text-decoration:none; color:#fff; padding:2px 6px 2px 2px; border-radius:7px; transition:opacity 0.15s, background 0.15s; cursor:pointer; }
@@ -40,25 +40,54 @@ button:disabled, input:disabled, select:disabled { opacity:0.45; cursor:not-allo
 @keyframes pulseRed { from { box-shadow:0 0 4px #ef4444; } to { box-shadow:0 0 14px #ef4444; } }
 
 /* Компактная полоса KPI */
-.kpi-strip { background:#0d1322; border-bottom:1px solid var(--border); padding:8px 16px; display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; max-width:100%; }
+.kpi-strip { background:#0d1322; border-bottom:1px solid var(--border); padding:7px 16px; display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; max-width:100%; }
 @media (max-width:1150px){ .kpi-strip { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
 @media (max-width:640px){ .kpi-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); padding:6px 10px; gap:6px; } .topbar { padding:6px 10px; } .container, .drawers-host { padding-left:10px; padding-right:10px; } .kpi-mini-lbl { white-space:normal; line-height:1.25; } .kpi-mini-val { font-size:13.5px; } .kpi-mini-sub { white-space:normal; line-height:1.25; } .strat-metrics { grid-template-columns:1fr; } }
-.kpi-mini { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; justify-content:center; min-width:0; }
+.kpi-mini { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:6px 10px; display:flex; flex-direction:column; justify-content:center; min-width:0; }
 .kpi-mini-lbl { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:0.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.kpi-mini-val { font-size:15.5px; font-weight:800; margin-top:2px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.kpi-mini-val { font-size:15px; font-weight:800; margin-top:2px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .kpi-mini-sub { font-size:10.5px; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .kpi-mini-sub.clamp2 { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 
-.container { padding:12px 16px; max-width:1720px; width:100%; margin:0 auto; }
-.drawers-host { padding:0 16px; max-width:1720px; width:100%; margin:0 auto; }
+.container { padding:10px 16px 20px; max-width:1760px; width:100%; margin:0 auto; }
+.drawers-host { padding:0 16px; max-width:1760px; width:100%; margin:0 auto; }
 
-/* Выдвижные панели (работают и на главном экране, и на странице стратегии) */
+/* Выдвижные панели */
 .drawer-panel { display:none; background:var(--card2); border:1px solid #38bdf8; border-radius:10px; padding:12px 14px; margin-top:10px; box-shadow:0 8px 25px rgba(0,0,0,0.45); }
 .drawer-panel.open { display:block; }
 .calc-preview { background:#090d16; border:1px dashed #38bdf8; border-radius:7px; padding:7px 11px; font-size:11.5px; color:#cbd5e1; margin-top:6px; display:flex; gap:14px; flex-wrap:wrap; font-variant-numeric:tabular-nums; }
 
+/* Верхнее горизонтальное меню из 4 рабочих пространств (без боковой колонки) */
+.tabs { display:flex; gap:8px; margin-bottom:10px; background:#0d1424; border:1px solid var(--border); border-radius:10px; padding:6px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.ws-nav-left { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.ws-nav-right { display:flex; gap:7px; flex-wrap:wrap; align-items:center; font-size:11px; color:var(--muted); padding-right:4px; }
+.tab-btn { background:#151f32; color:#cbd5e1; border:1px solid var(--border); padding:7px 13px; border-radius:8px; font-weight:700; font-size:12.5px; cursor:pointer; display:inline-flex; align-items:center; gap:7px; transition:0.15s; }
+.tab-btn:hover { border-color:#38bdf8; color:#fff; }
+.tab-btn.active { background:linear-gradient(135deg, #0284c7, #0369a1); color:#fff; border-color:#38bdf8; box-shadow:0 2px 10px rgba(2,132,199,0.32); }
+.tab-count { background:rgba(9,13,22,0.72); color:#fff; padding:1px 7px; border-radius:99px; font-size:10.5px; font-weight:700; font-variant-numeric:tabular-nums; }
+.tab-content { display:none; }
+.tab-content.active { display:block; }
+
+/* Панель среза периода и авто-инсайтов */
+.period-bar { background:linear-gradient(180deg, rgba(14,165,233,0.08), rgba(17,24,39,0.96)); border:1px solid rgba(56,189,248,0.45); border-radius:10px; padding:8px 12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.period-chip { padding:4px 10px; font-size:11.5px; border-radius:7px; background:#162033; color:#cbd5e1; border:1px solid var(--border); cursor:pointer; font-weight:600; transition:0.15s; }
+.period-chip:hover { border-color:#38bdf8; color:#fff; }
+.period-chip.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
+
+.insights-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:12px; }
+@media (max-width:1200px){ .insights-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+@media (max-width:680px){ .insights-grid { grid-template-columns:1fr; } }
+.insight-card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:4px; min-width:0; }
+.insight-card.good { border-left:3px solid #10b981; }
+.insight-card.warn { border-left:3px solid #f59e0b; }
+.insight-card.bad { border-left:3px solid #ef4444; }
+.insight-card.info { border-left:3px solid #38bdf8; }
+.insight-kicker { font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.35px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.insight-headline { font-size:13px; font-weight:800; color:#fff; line-height:1.3; }
+.insight-body { font-size:11.5px; color:#cbd5e1; line-height:1.4; }
+
 /* Пульт управления стратегиями (3 компактные карточки) */
-.strategy-deck { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-bottom:10px; }
+.strategy-deck { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-bottom:12px; }
 @media (max-width:1150px){ .strategy-deck { grid-template-columns:1fr; } }
 .strat-card { background:var(--card); border:2px solid var(--border); border-radius:10px; padding:9px 12px; display:flex; flex-direction:column; justify-content:space-between; min-width:0; }
 .strat-card.active-booster { border-color:#a78bfa; box-shadow:0 0 15px rgba(139,92,246,0.16); }
@@ -68,6 +97,7 @@ button:disabled, input:disabled, select:disabled { opacity:0.45; cursor:not-allo
 .strat-metrics { display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; background:rgba(9,13,22,0.7); padding:6px 8px; border-radius:7px; margin-bottom:7px; font-size:11px; font-variant-numeric:tabular-nums; }
 .strat-actions { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
 .btn-big-toggle { width:100%; padding:6px 10px; font-size:11.5px; font-weight:700; border-radius:7px; text-align:center; }
+
 .filter-bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .filter-chip { padding:3px 9px; font-size:11px; border-radius:6px; background:#162033; color:var(--muted); border:1px solid var(--border); cursor:pointer; font-weight:600; }
 .filter-chip.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
@@ -79,14 +109,16 @@ details.diag-details { background:var(--card); border:1px solid var(--border); b
 details.diag-details > summary { cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; font-weight:700; color:#fff; }
 details.diag-details > summary::-webkit-details-marker { display:none; }
 details.diag-details[open] > summary { margin-bottom:9px; padding-bottom:7px; border-bottom:1px solid var(--border); }
-.exit-bar-track { display:flex; width:100%; height:10px; border-radius:99px; overflow:hidden; background:#090d16; border:1px solid var(--border); margin:6px 0; }
+
+.exit-bar-track { display:flex; width:100%; height:10px; border-radius:99px; overflow:hidden; background:#090d16; border:1px solid var(--border); margin:5px 0; }
 .exit-bar-tp { background:#10b981; height:100%; }
+.exit-bar-be { background:#38bdf8; height:100%; }
 .exit-bar-ts { background:#f59e0b; height:100%; }
 .exit-bar-sl { background:#ef4444; height:100%; }
 .exit-bar-other { background:#64748b; height:100%; }
 
-/* Компактная полоса активных позиций (без дублирования 13-колоночной таблицы) */
-.live-pos-banner { display:none; background:linear-gradient(180deg, rgba(16,185,129,0.08), rgba(17,24,39,0.95)); border:1px solid rgba(16,185,129,0.45); border-radius:10px; padding:9px 14px; margin-bottom:12px; }
+/* Компактная полоса активных позиций */
+.live-pos-banner { display:none; background:linear-gradient(180deg, rgba(16,185,129,0.08), rgba(17,24,39,0.95)); border:1px solid rgba(16,185,129,0.45); border-radius:10px; padding:8px 12px; margin-bottom:10px; }
 .live-pos-banner.visible { display:block; }
 .pos-chips-row { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
 .pos-chip { background:#090d16; border:1px solid var(--border); border-radius:7px; padding:5px 9px; font-size:11.5px; display:inline-flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; }
@@ -95,15 +127,7 @@ details.diag-details[open] > summary { margin-bottom:9px; padding-bottom:7px; bo
 .panel-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px; }
 .panel-title { font-size:13.5px; font-weight:700; color:#fff; margin:0; }
 
-/* Вкладки со счетчиками */
-.tabs { display:flex; gap:6px; margin-bottom:10px; border-bottom:1px solid var(--border); padding-bottom:8px; flex-wrap:wrap; }
-.tab-btn { background:#151f32; color:var(--muted); border:1px solid var(--border); padding:6px 11px; border-radius:7px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; }
-.tab-btn.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
-.tab-count { background:rgba(15,23,42,0.75); color:#fff; padding:1px 6px; border-radius:99px; font-size:10.5px; font-weight:700; font-variant-numeric:tabular-nums; }
-.tab-content { display:none; }
-.tab-content.active { display:block; }
-
-/* Таблицы с аккуратным скроллом, tabular-nums и тенью 1-й колонки */
+/* Таблицы */
 .table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
 table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
 th, td { padding:6px 8px; text-align:left; border-bottom:1px solid rgba(255,255,255,0.06); white-space:nowrap; }
@@ -116,21 +140,30 @@ tbody tr:hover td:first-child { background:#152136; }
 .pos-green { color:#34d399; font-weight:600; }
 .pos-red { color:#f87171; font-weight:600; }
 .pos-actions-grid { display:grid; grid-template-columns:repeat(3, max-content); gap:3px; }
-.wrap-cell { white-space:normal; min-width:220px; max-width:380px; line-height:1.35; }
+.wrap-cell { white-space:normal; min-width:200px; max-width:380px; line-height:1.35; }
 
 .form-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
 .form-group { display:flex; flex-direction:column; gap:3px; }
 .form-group label { font-size:11px; color:var(--muted); }
 
-/* Гриды: обязательный min-width:0 у детей чтобы правая панель не обрезалась */
+/* Гриды аналитики */
 .booster-top-grid { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); gap:12px; margin-bottom:10px; }
 @media (max-width:1100px){ .booster-top-grid { grid-template-columns:minmax(0, 1fr); } }
+.analytics-two-col { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); gap:12px; margin-bottom:12px; }
+@media (max-width:1100px){ .analytics-two-col { grid-template-columns:minmax(0, 1fr); } }
+.passport-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:12px; }
+@media (max-width:1150px){ .passport-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+@media (max-width:640px){ .passport-grid { grid-template-columns:1fr; } }
+.passport-card { background:#0b1220; border:1px solid var(--border); border-radius:9px; padding:9px 11px; display:flex; flex-direction:column; gap:4px; }
+.passport-lbl { font-size:10.5px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:0.3px; }
+.passport-txt { font-size:12px; color:#e2e8f0; line-height:1.4; }
+
 .progress-header { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:11.5px; font-weight:600; color:#e2e8f0; margin:4px 0 5px 0; font-variant-numeric:tabular-nums; }
 .progress-wrap { width:100%; background:#090d16; border:1px solid var(--border); border-radius:99px; height:10px; overflow:hidden; margin-bottom:10px; }
 .progress-bar { height:100%; background:linear-gradient(90deg, #059669, #0284c7, #7c3aed); transition:width 0.4s; border-radius:99px; }
 .chart-box { background:#090d16; border:1px solid var(--border); border-radius:9px; padding:8px 10px; height:138px; display:flex; flex-direction:column; justify-content:space-between; min-width:0; }
 
-/* Журнал событий с чип-фильтрами */
+/* Журнал событий */
 .log-chips { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
 .log-chip { padding:3px 8px; font-size:11px; border-radius:6px; background:#162033; color:var(--muted); border:1px solid var(--border); cursor:pointer; }
 .log-chip.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
@@ -151,10 +184,10 @@ tbody tr:hover td:first-child { background:#152136; }
 </head>
 <body>
 
-<!-- ВЕРХНЯЯ ПАНЕЛЬ -->
+<!-- ВЕРХНЯЯ ПАНЕЛЬ (БЕЗ ЛЕВОГО МЕНЮ И БЕЗ РУЧНОГО ОРДЕРА) -->
 <div class="topbar">
   <div class="brand">
-    <a href="/" id="brand-home-link" class="brand-link" title="KAIROS — На главную">
+    <a href="/" id="brand-home-link" class="brand-link" title="KAIROS — На главную аналитики">
       <svg class="brand-logo-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
         <defs>
           <linearGradient id="kairosTopBeam" x1="14" y1="54" x2="51" y2="7" gradientUnits="userSpaceOnUse">
@@ -178,9 +211,9 @@ tbody tr:hover td:first-child { background:#152136; }
     <span style="font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums" id="scan-time-label">Скан: —</span>
   </div>
   <div class="controls-row">
-    <button type="button" id="btn-toggle-env" class="btn-ghost btn-sm" title="Переключатель Demo / Real Mainnet и предторговый чек-лист">🔐 Контур ▾</button>
-    <button type="button" id="btn-toggle-manual" class="btn-ghost btn-sm" title="Ручной ордер с калькулятором риска и маржи">🎛 Ордер ▾</button>
-    <button type="button" id="btn-toggle-drawer" class="btn-ghost btn-sm" title="Настройки Smart Guard, BTC Guard, Time-Stop и Limit Chaser">⚙️ Smart Guard ▾</button>
+    <button type="button" id="btn-toggle-env" class="btn-ghost btn-sm" title="API-ключи субаккаунтов и предторговый чек-лист">🔐 Ключи / Контур ▾</button>
+    <button type="button" id="btn-toggle-manual" class="btn-ghost btn-sm" style="display:none" aria-hidden="true">🎛 Ордер ▾</button>
+    <button type="button" id="btn-toggle-drawer" class="btn-ghost btn-sm" title="Быстрые параметры защиты Smart Guard, BTC Guard и Limit Chaser">🛡 Защита ▾</button>
     <button type="button" id="btn-toggle-logs" class="btn-ghost btn-sm">📟 Логи ▾</button>
     <button type="button" id="btn-sound-toggle" class="btn-ghost btn-sm" title="Звуковое оповещение при сигнале A+ или открытии сделки">🔔 Звук</button>
     <button type="button" id="btn-scan-only" class="btn-primary btn-sm">🔍 Скан</button>
@@ -202,7 +235,7 @@ tbody tr:hover td:first-child { background:#152136; }
 
 <!-- ВЫДВИЖНЫЕ ПАНЕЛИ (ДОСТУПНЫ С ЛЮБОГО ЭКРАНА) -->
 <div class="drawers-host">
-  <!-- ВЫДВИЖНОЙ ЯЩИК 0: ПЕРЕКЛЮЧАТЕЛЬ DEMO <-> REAL MAINNET И ПРЕДТОРГОВЫЙ ЧЕК-ЛИСТ -->
+  <!-- ПЕРЕКЛЮЧАТЕЛЬ DEMO <-> REAL MAINNET И ПРЕДТОРГОВЫЙ ЧЕК-ЛИСТ -->
   <div class="drawer-panel" id="drawer-env" style="border-color:#a78bfa">
     <div class="panel-header">
       <h3 class="panel-title">🔐 Переключатель контура «🧪 Bybit Demo ⇄ 💰 Bybit Real Mainnet» и Предторговый Чек-лист</h3>
@@ -271,56 +304,53 @@ tbody tr:hover td:first-child { background:#152136; }
     </div>
   </div>
 
-  <!-- ВЫДВИЖНОЙ ЯЩИК 1А: РУЧНОЙ ОРДЕР И КАЛЬКУЛЯТОР РИСКА (FRONTIER PREVIEW) -->
-  <div class="drawer-panel" id="drawer-manual" style="border-color:#10b981">
+  <!-- СКРЫТЫЙ РУЧНОЙ КОНТУР (отключён в интерфейсе по решению пользователя) -->
+  <div class="drawer-panel" id="drawer-manual" style="display:none" aria-hidden="true">
     <div class="panel-header">
-      <h3 class="panel-title">🎛 Ручной ордер (превью маржи, риска и комиссий до входа)</h3>
+      <h3 class="panel-title">Ручной контур отключён</h3>
       <button type="button" class="btn-ghost btn-sm" id="btn-close-manual">✖ Свернуть</button>
     </div>
-    <div class="form-row" style="padding-bottom:6px">
-      <div class="form-group"><label>Монета</label><select id="manual-symbol"></select></div>
-      <div class="form-group"><label>Тип</label><select id="manual-type"><option value="Market">Market</option><option value="Limit">Limit</option></select></div>
-      <div class="form-group"><label for="manual-limit-price">Цена для Limit</label><input type="number" id="manual-limit-price" min="0" step="any" placeholder="Только для Limit" style="width:120px" disabled></div>
-      <div class="form-group"><label>Кол-во монет</label><input type="number" id="manual-qty" value="0.02" step="0.001" style="width:90px"></div>
-      <div class="form-group"><label>TP2 % (TP1=½)</label><input type="number" id="manual-tp-pct" value="1.6" step="0.1" style="width:80px"></div>
-      <div class="form-group"><label>SL %</label><input type="number" id="manual-sl-pct" value="0.8" step="0.1" style="width:75px"></div>
-      <div class="form-group"><label>Плечо</label><input type="number" id="cfg-leverage" value="3" min="1" max="3" style="width:65px"></div>
-      <div class="form-group" style="padding-top:15px;flex-direction:row;gap:6px">
-        <button type="button" id="btn-manual-buy" class="btn-success">🚀 Открыть Лонг (Split TP)</button>
-        <button type="button" id="btn-manual-sell" class="btn-danger">🔻 Открыть Шорт (Split TP)</button>
-      </div>
+    <div class="form-row">
+      <select id="manual-symbol"></select>
+      <select id="manual-type"><option value="Market">Market</option><option value="Limit">Limit</option></select>
+      <input type="number" id="manual-limit-price" min="0" step="any" disabled>
+      <input type="number" id="manual-qty" value="0.02" step="0.001">
+      <input type="number" id="manual-tp-pct" value="1.6" step="0.1">
+      <input type="number" id="manual-sl-pct" value="0.8" step="0.1">
+      <input type="number" id="cfg-leverage" value="3" min="1" max="3">
+      <button type="button" id="btn-manual-buy" style="display:none">Buy</button>
+      <button type="button" id="btn-manual-sell" style="display:none">Sell</button>
     </div>
     <div class="calc-preview" id="manual-calc-box">
-      <span>💵 Рыночная цена: <b id="calc-px">—</b></span>
-      <span>📦 Номинал позиции: <b id="calc-notional">$0.00</b></span>
-      <span>🏦 Требуемая маржа: <b id="calc-margin">$0.00</b></span>
-      <span>🛡 Риск при Stop-Loss: <b class="pos-red" id="calc-risk">-$0.00</b></span>
-      <span>🎯 Потенциал TP2: <b class="pos-green" id="calc-reward">+$0.00</b></span>
+      <b id="calc-px">—</b><b id="calc-notional">$0.00</b><b id="calc-margin">$0.00</b><b id="calc-risk">-$0.00</b><b id="calc-reward">+$0.00</b>
     </div>
   </div>
 
-  <!-- ВЫДВИЖНОЙ ЯЩИК 1Б: СИСТЕМНЫЕ НАСТРОЙКИ SMART GUARD И ФИЛЬТРОВ -->
+  <!-- БЫСТРЫЕ НАСТРОЙКИ SMART GUARD И ФИЛЬТРОВ -->
   <div class="drawer-panel" id="drawer-settings">
     <div class="panel-header">
-      <h3 class="panel-title">⚙️ Настройки Smart Guard, BTC Regime Guard, Time-Stop и Limit Chaser</h3>
+      <h3 class="panel-title">🛡 Параметры защиты Smart Guard, BTC Regime Guard, Time-Stop и Limit Chaser</h3>
       <button type="button" class="btn-ghost btn-sm" id="btn-close-drawer">✖ Свернуть</button>
     </div>
-    <div class="form-row" style="padding-top:4px;margin-bottom:0">
+    <div style="font-size:11.5px;color:#38bdf8;margin-bottom:8px">
+      Системные стратегии KAIROS (v61) сопровождаются ступенчатым <b>Asymmetric Ratchet (+1.45R / +2.0R → БУ+0.20R)</b> и защитным <b>SL/TP</b> на бирже; параметры БУ % и авто-TP1 50% ниже применяются только к неатрибутированным позициям.
+    </div>
+    <div class="form-row" style="padding-top:2px;margin-bottom:0">
       <div class="form-group"><label>🛡 Smart Guard</label><select id="sg-enabled"><option value="1">ВКЛ (5с цикл)</option><option value="0">ВЫКЛ</option></select></div>
-      <div class="form-group"><label>🎯 Авто TP1 (50%)</label><select id="sg-split"><option value="1">Да (Reduce-Only)</option><option value="0">Нет</option></select></div>
-      <div class="form-group"><label>Безубыток при +%</label><input type="number" id="sg-be-pct" value="0.55" step="0.05" style="width:95px"></div>
+      <div class="form-group"><label>🎯 Авто TP1 (внешн.)</label><select id="sg-split"><option value="1">Да (Reduce-Only)</option><option value="0">Нет</option></select></div>
+      <div class="form-group"><label>БУ внешн. при +%</label><input type="number" id="sg-be-pct" value="0.55" step="0.05" style="width:95px"></div>
       <div class="form-group"><label>Шаг Трейлинга %</label><input type="number" id="sg-trail-pct" value="0.40" step="0.05" style="width:85px"></div>
       <div class="form-group"><label>🛡 BTC & Корреляция</label><select id="rg-enabled"><option value="1">ВКЛ (Блок против BTC)</option><option value="0">ВЫКЛ</option></select></div>
       <div class="form-group"><label>Макс. в 1 секторе</label><input type="number" id="rg-max-sector" value="1" min="1" max="4" style="width:65px"></div>
       <div class="form-group"><label>Макс. в 1 сторону</label><input type="number" id="rg-max-dir" value="2" min="1" max="6" style="width:65px"></div>
-      <div class="form-group"><label>⏱ Time-Stop</label><select id="ts-enabled"><option value="1">ВКЛ</option><option value="0">ВЫКЛ</option></select></div>
+      <div class="form-group"><label>⏱ Time-Stop (внешн.)</label><select id="ts-enabled"><option value="1">ВКЛ</option><option value="0">ВЫКЛ</option></select></div>
       <div class="form-group"><label>Таймер (мин)</label><input type="number" id="ts-minutes" value="45" min="10" max="240" step="5" style="width:65px"></div>
       <div class="form-group"><label>💎 Limit Chaser (Post-Only)</label><select id="lc-mode"><option value="hybrid">ВКЛ (Post-Only + Market фолбэк)</option><option value="strict">Строгий Post-Only (0.02%)</option><option value="off">ВЫКЛ (Обычный Market)</option></select></div>
       <div class="form-group" style="padding-top:15px"><button type="button" id="btn-save-sg" class="btn-purple">💾 Сохранить параметры</button></div>
     </div>
   </div>
 
-  <!-- ВЫДВИЖНОЙ ЯЩИК 2: ЖУРНАЛ СОБЫТИЙ С ФИЛЬТРАМИ -->
+  <!-- ЖУРНАЛ СОБЫТИЙ С ФИЛЬТРАМИ -->
   <div class="drawer-panel" id="drawer-logs">
     <div class="panel-header">
       <h3 class="panel-title">📟 Журнал событий сервера (24/7)</h3>
@@ -336,146 +366,360 @@ tbody tr:hover td:first-child { background:#152136; }
   </div>
 </div>
 
+<!-- ОСНОВНОЙ КОНТЕЙНЕР ТЕРМИНАЛА -->
 <div class="container" id="main-dashboard-view">
-  <!-- ЖИВАЯ СВОДКА: ЧТО ПРОИСХОДИТ ПРЯМО СЕЙЧАС (КОМПАКТНАЯ ПОЛОСА) -->
-  <div id="live-stage-banner" class="panel" style="border:1px solid #38bdf8;background:linear-gradient(180deg, rgba(14,165,233,0.07), rgba(17,24,39,0.96));padding:8px 12px;margin-bottom:10px">
-    <div class="panel-header" style="margin-bottom:6px">
-      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-        <span class="badge badge-amber" id="stage-service-badge">⏳ Подключение...</span>
-        <span class="badge badge-purple" id="dyn-demo-lab-badge" title="Каждая стратегия торгует от своих $1,000, портфельный потолок на Demo — до $50,000 (20 пар, до 20 позиций) + бесконфликтный Live Shadow">🧪 Demo Lab × $1k/страт. + Shadow</span>
-        <span style="font-size:11.5px;color:var(--muted)" id="runtime-status" role="status">Загрузка состояния сервиса…</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span class="badge badge-blue" id="stage-version-badge">v—</span>
-        <span style="font-size:11px;color:#38bdf8;font-weight:600" id="stage-next-4h-timer">След. 4h-окно T1: —</span>
-      </div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:8px" id="stage-strategies-grid">
-      <div style="background:#090d16;border:1px solid var(--border);border-radius:7px;padding:7px 10px;min-width:0">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
-          <button type="button" class="strat-link" data-strategy-detail="T1_DONCHIAN_TSMOM" style="color:#38bdf8">T1_DONCHIAN_TSMOM (4h)</button>
-          <span class="badge badge-blue" id="stage-t1-badge">Ожидание</span>
-        </div>
-        <div style="font-size:11.5px;color:#e2e8f0;margin-bottom:3px" id="stage-t1-reason">Загрузка статуса T1...</div>
-        <div style="font-size:10.5px;color:var(--muted)" id="stage-t1-stats">24ч: окон 0 · кандидатов 0 · отправлено 0 · сделки T1: 0 ($0.00)</div>
-      </div>
-      <div style="background:#090d16;border:1px solid var(--border);border-radius:7px;padding:7px 10px;min-width:0">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
-          <button type="button" class="strat-link" data-strategy-detail="B1_SQUEEZE_BREAKOUT" style="color:#c4b5fd">B1_SQUEEZE_BREAKOUT (15m/1h)</button>
-          <span class="badge badge-purple" id="stage-b1-badge">Ожидание</span>
-        </div>
-        <div style="font-size:11.5px;color:#e2e8f0;margin-bottom:3px" id="stage-b1-reason">Загрузка статуса B1...</div>
-        <div style="font-size:10.5px;color:var(--muted)" id="stage-b1-stats">24ч: окон 0 · кандидатов 0 · отправлено 0 · сделки B1: 0 ($0.00)</div>
-      </div>
-      <div style="background:#090d16;border:1px solid #4c1d95;border-radius:7px;padding:7px 10px;min-width:0">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
-          <b style="color:#a78bfa" id="dyn-shadow-title">🧪 Live Shadow Полигон ($1k/страт.)</b>
-          <span class="badge badge-purple" id="stage-shadow-badge">0 откр.</span>
-        </div>
-        <div style="font-size:11.5px;color:#e2e8f0;margin-bottom:3px" id="stage-shadow-reason">Ожидание первых сигналов Shadow Lab...</div>
-        <div style="font-size:10.5px;color:var(--muted)" id="stage-shadow-stats">Открыто: 0 · Закрыто: 0 · Риск: $15/сд. · Без конфликта тикеров</div>
-      </div>
-    </div>
-  </div>
 
-  <!-- ПУЛЬТ УПРАВЛЕНИЯ СТРАТЕГИЯМИ (3 КАРТОЧКИ) -->
-  <div class="strategy-deck">
-    <div class="strat-card" id="card-booster">
-      <div>
-        <div class="strat-header">
-          <h3 class="strat-title" id="dyn-booster-title" title="Расчётный капитал $1,000 на стратегию; на общем Demo-счёте без отдельных субаккаунтов">🚀 1. Автопилот Разгона (расч. $1k)</h3>
-          <span class="badge badge-blue" id="badge-booster-state">Загрузка…</span>
-        </div>
-        <div class="strat-metrics">
-          <div>Капитал: <b class="pos-green" id="deck-b-eq">—</b></div>
-          <div>Этап: <b id="deck-b-phase">—</b></div>
-          <div>Риск (Келли+HM): <b id="deck-b-risk">—</b></div>
-          <div>Слоты / циклы: <b id="deck-b-slots">—</b> · <span id="deck-b-cycles">—</span></div>
-        </div>
-      </div>
-      <div class="strat-actions">
-        <button type="button" id="btn-toggle-booster" class="btn-big-toggle btn-purple">🚀 ВКЛЮЧИТЬ АВТОПИЛОТ РАЗГОНА</button>
-        <button type="button" id="btn-once-booster" class="btn-ghost btn-sm" style="width:100%">⚡ Разовый скан + вход Разгона</button>
-      </div>
-    </div>
-
-    <div class="strat-card" id="card-core">
-      <div>
-        <div class="strat-header">
-          <h3 class="strat-title" title="Расчётный капитал $1,000 на стратегию; на общем Demo-счёте без отдельных субаккаунтов">🎯 2. Автотрейдинг Core (T1–T3 + C2–C3 · расч. $1k)</h3>
-          <span class="badge badge-blue" id="badge-core-state">Загрузка…</span>
-        </div>
-        <div class="strat-metrics">
-          <div>Мин. оценка: <b><input type="number" id="core-min-prob" value="58" min="50" max="90" step="1" style="width:46px;padding:1px 4px">%</b></div>
-          <div>Настр. лимит: <b><input type="number" id="core-max-pos" value="4" min="1" max="12" step="1" style="width:42px;padding:1px 4px"></b></div>
-          <div>Факт. слоты: <b id="deck-c-slots">—</b></div>
-          <div>Циклы / режим: <b id="deck-c-cycles">—</b> · <span id="deck-c-lev" style="color:var(--muted)">3x</span></div>
-        </div>
-      </div>
-      <div class="strat-actions">
-        <button type="button" id="btn-toggle-core" class="btn-big-toggle btn-primary">🎯 ВКЛЮЧИТЬ АВТОТРЕЙДИНГ CORE</button>
-        <button type="button" id="btn-once-core" class="btn-ghost btn-sm" style="width:100%">⚡ Разовый скан + вход Core (5 стратегий)</button>
-      </div>
-    </div>
-
-    <div class="strat-card" id="card-master">
-      <div>
-        <div class="strat-header">
-          <h3 class="strat-title">🛑 3. Главный пульт & Расписание</h3>
-          <span class="badge badge-blue" id="badge-guard-state">⏳ Smart Guard: Загрузка…</span>
-        </div>
-        <div class="strat-metrics">
-          <div>Интервал цикла:
-            <select id="autopilot-interval" style="padding:2px 5px">
-              <option value="60">1 мин</option>
-              <option value="180">3 мин</option>
-              <option value="300" selected>5 мин</option>
-              <option value="900">15 мин</option>
-            </select>
-          </div>
-          <div>След. скан через: <b id="deck-next-timer">—</b></div>
-          <div style="grid-column:span 2">Статус: <b id="deck-active-summary" style="color:#94a3b8">Загрузка состояния…</b></div>
-        </div>
-      </div>
-      <div class="strat-actions">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%">
-          <button type="button" id="btn-enable-both" class="btn-success" style="font-weight:700;padding:8px">⚡ ВКЛЮЧИТЬ ОБА</button>
-          <button type="button" id="btn-stop-all" class="btn-warning" style="font-weight:700;padding:8px">⏸ ВЫКЛЮЧИТЬ ВСЕ</button>
-        </div>
-        <button type="button" id="btn-emergency-stop" class="btn-danger btn-sm" style="width:100%;padding:6px">🚨 АВАРИЙНЫЙ СТОП (Стоп автопилотов + Закрыть все сделки)</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- КОМПАКТНАЯ ПАНЕЛЬ АКТИВНЫХ ПОЗИЦИЙ (ЧИПЫ В 1 СТРОКУ, БЕЗ ДУБЛИРОВАНИЯ ТАБЛИЦЫ) -->
+  <!-- КОМПАКТНАЯ ПОЛОСА АКТИВНЫХ ПОЗИЦИЙ (ВИДНА НА ЛЮБОМ ПРОСТРАНСТВЕ, КОГДА ЕСТЬ СДЕЛКИ В РЫНКЕ) -->
   <div class="live-pos-banner" id="sticky-pos-banner">
     <div class="panel-header" style="margin-bottom:6px">
       <h3 class="panel-title">🟢 Активные позиции в рынке</h3>
       <div style="display:flex;gap:6px;align-items:center">
-        <button type="button" id="btn-open-pos-tab" class="btn-primary btn-sm">📊 Управлять позициями →</button>
+        <button type="button" id="btn-open-pos-tab" class="btn-primary btn-sm">📊 Открыть управление позициями →</button>
         <button type="button" id="btn-close-all-sticky" class="btn-danger btn-sm">🚨 Закрыть ВСЕ</button>
       </div>
     </div>
     <div class="pos-chips-row" id="sticky-pos-chips"></div>
   </div>
 
-  <!-- НАВИГАЦИОННЫЕ ВКЛАДКИ С ЖИВЫМИ СЧЕТЧИКАМИ -->
+  <!-- ВЕРХНЯЯ ГОРИЗОНТАЛЬНАЯ НАВИГАЦИЯ ПО 4 ПРОСТРАНСТВАМ -->
   <div class="tabs" id="tabs-bar">
-    <button type="button" class="tab-btn active" data-tab="tab-signals">🎯 Воронка, WFA и Сигналы <span class="tab-count" id="cnt-signals">0</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-booster">🚀 Разгон $1k→$10k & OI Радар <span class="tab-count" id="cnt-booster">0</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-positions">📊 Позиции и Ордера <span class="tab-count" id="cnt-pos">0</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-ws">⚡ WebSocket L2 + Ликвидации <span class="tab-count" id="cnt-ws">—</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-screener">🔥 Скринер «Монеты в игре» <span class="tab-count" id="cnt-scr">—</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-xnews">🐦 Радар X & Новости <span class="tab-count" id="cnt-xnews">0</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-ml">🧠 Автокалибровка ML <span class="tab-count" id="cnt-ml">58%</span></button>
-    <button type="button" class="tab-btn" data-tab="tab-history">💰 История Closed PnL <span class="tab-count" id="cnt-hist">0</span></button>
+    <div class="ws-nav-left">
+      <button type="button" class="tab-btn active" data-tab="ws-analytics">🏆 1. Аналитика и Стратегии <span class="tab-count" id="cnt-signals">0</span></button>
+      <button type="button" class="tab-btn" data-tab="ws-execution">⚡ 2. Автопилоты, Позиции и История <span class="tab-count" id="cnt-pos">0</span></button>
+      <button type="button" class="tab-btn" data-tab="ws-market">📡 3. Рынок, Сигналы и Воронка <span class="tab-count" id="cnt-scr">—</span></button>
+      <button type="button" class="tab-btn" data-tab="ws-config">⚙️ 4. Настройки, Лимиты и Контур <span class="tab-count" id="cnt-ml">58%</span></button>
+    </div>
+    <div class="ws-nav-right">
+      <span class="badge badge-amber" id="stage-service-badge">⏳ Подключение...</span>
+      <span class="badge badge-purple" id="dyn-demo-lab-badge" title="Каждая стратегия торгует от своих $1,000, портфельный потолок на Demo — до $50,000 + бесконфликтный Live Shadow">🧪 Demo Lab + Shadow</span>
+      <span class="badge badge-blue" id="stage-version-badge">v—</span>
+      <span style="display:none" id="cnt-booster">0</span>
+      <span style="display:none" id="cnt-ws">—</span>
+      <span style="display:none" id="cnt-xnews">0</span>
+      <span style="display:none" id="cnt-hist">0</span>
+    </div>
   </div>
 
-  <!-- ВКЛАДКА 1: РАЗГОН $1k -> $10k + SVG EQUITY CURVE + OI SQUEEZE -->
-  <div id="tab-booster" class="tab-content">
+  <!-- ========================================================================= -->
+  <!-- ПРОСТРАНСТВО 1: АНАЛИТИКА И СТРАТЕГИИ (ПЕРВЫЙ ЭКРАН ПО УМОЛЧАНИЮ)         -->
+  <!-- ========================================================================= -->
+  <div id="ws-analytics" class="tab-content active">
+
+    <!-- ПАНЕЛЬ ВЫБОРА ПЕРИОДА И ТОЧКИ ОТСЧЁТА -->
+    <div class="period-bar" id="period-filter-bar">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span style="font-size:11.5px;font-weight:700;color:#38bdf8">📅 Срез аналитики:</span>
+        <button type="button" class="period-chip active" data-period="all">За всё время</button>
+        <button type="button" class="period-chip" data-period="release">🚀 С релиза</button>
+        <button type="button" class="period-chip" data-period="7d">7 дней</button>
+        <button type="button" class="period-chip" data-period="24h">24 часа</button>
+        <button type="button" class="period-chip" data-period="checkpoint" id="chip-period-checkpoint">📌 С моей метки</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+        <span style="font-size:11px;color:var(--muted)" id="period-active-lbl">Показана вся накопленная история</span>
+        <button type="button" class="btn-ghost btn-xs" id="btn-set-checkpoint" title="Запомнить текущий момент как чистую точку отсчёта для проверки пакета обновлений">📍 Поставить метку сейчас</button>
+        <button type="button" class="btn-ghost btn-xs" id="btn-clear-checkpoint" style="display:none" title="Удалить пользовательскую метку">✖ Сбросить метку</button>
+        <span style="font-size:11px;color:var(--muted)" id="runtime-status" role="status">Загрузка состояния сервиса…</span>
+      </div>
+    </div>
+
+    <!-- БЛОК АВТО-ВЫВОДОВ И ДИАГНОСТИКИ ПОРТФЕЛЯ (4 КАРТОЧКИ ВЫВОДОВ) -->
+    <div class="insights-grid" id="auto-insights-grid">
+      <div class="insight-card good">
+        <div class="insight-kicker"><span>🟢 Лидеры портфеля</span><span id="ins-leaders-badge">Demo + Shadow</span></div>
+        <div class="insight-headline" id="ins-leaders-title">Анализ эффективности стратегий…</div>
+        <div class="insight-body" id="ins-leaders-body">Загрузка метрик Profit Factor и Net PnL по закрытым сделкам.</div>
+      </div>
+      <div class="insight-card bad">
+        <div class="insight-kicker"><span>🔴 Зона риска / Кандидаты в бан</span><span id="ins-losers-badge">Контроль убытков</span></div>
+        <div class="insight-headline" id="ins-losers-title">Проверка убыточных стратегий…</div>
+        <div class="insight-body" id="ins-losers-body">Оценка стратегий с PF &lt; 0.85 на достаточной выборке сделок.</div>
+      </div>
+      <div class="insight-card info">
+        <div class="insight-kicker"><span>🧠 Обучение ML и Сессии UTC</span><span id="ins-ml-badge">Meta-Labeler</span></div>
+        <div class="insight-headline" id="ins-ml-title">Загрузка выборки ML…</div>
+        <div class="insight-body" id="ins-ml-body">Сверка накопленных сэмплов по стратегиям и лучшего торгового окна UTC.</div>
+      </div>
+      <div class="insight-card warn">
+        <div class="insight-kicker"><span>💎 Качество исполнения и Ratchet</span><span id="ins-exec-badge">Bybit Demo</span></div>
+        <div class="insight-headline" id="ins-exec-title">Анализ слиппеджа и защит…</div>
+        <div class="insight-body" id="ins-exec-body">Расчёт среднего проскальзывания, доли Maker и сделок, защищённых Ratchet BE.</div>
+      </div>
+    </div>
+
+    <!-- ЕДИНАЯ МАТРИЦА СТРАТЕГИЙ: SHADOW VS REAL DEMO + SPARKLINES + АВТО-ВЕРДИКТ -->
+    <div class="panel" style="border-color:#38bdf8">
+      <div class="panel-header">
+        <div>
+          <h3 class="panel-title">🏆 Матрица эффективности стратегий — Real Demo vs Live Shadow</h3>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px" id="unified-strat-subtitle">Клик по стратегии открывает полный паспорт и триангуляцию · кнопка «⏸ Пауза» полностью останавливает стратегию в Demo и Shadow</div>
+        </div>
+        <div class="filter-bar" id="unified-filter-bar">
+          <span class="filter-chip active" data-ufilter="ALL">Все</span>
+          <span class="filter-chip" data-ufilter="ACTIVE">В бою</span>
+          <span class="filter-chip" data-ufilter="LEADERS">Лидеры (PF≥1.15)</span>
+          <span class="filter-chip" data-ufilter="OPEN">С позициями</span>
+          <span class="filter-chip" data-ufilter="PAUSED">На паузе</span>
+          <span style="font-size:11px;color:#c4b5fd;margin-left:4px" id="shadow-lab-summary-lbl">Открыто: 0 · Закрыто: 0</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="unified-strat-table">
+          <thead>
+            <tr>
+              <th class="sortable" data-usort="strategy_id">Стратегия · ТФ</th>
+              <th>Статус · ML выборка</th>
+              <th class="sortable sort-desc" data-usort="dm_pnl">💰 Real Demo (Net · WR · PF)</th>
+              <th class="sortable" data-usort="sh_pnl">🧪 Live Shadow (Net · WR · PF · R)</th>
+              <th>Динамика ($1k)</th>
+              <th class="sortable" data-usort="delta">Δ Фильтров (Demo−Shadow)</th>
+              <th>Авто-вердикт</th>
+              <th>Полная пауза</th>
+            </tr>
+          </thead>
+          <tbody id="unified-strat-tbody"><tr><td colspan="8" style="color:var(--muted)">Загрузка матрицы стратегий…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ВИЗУАЛЬНАЯ ПОРТФЕЛЬНАЯ АНАЛИТИКА: СРАВНИТЕЛЬНАЯ КРИВАЯ + ИСХОДЫ И МОНЕТЫ -->
+    <div class="analytics-two-col">
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-header">
+          <h3 class="panel-title">📈 Сравнительная кривая портфеля: Real Demo vs Shadow Aggregate</h3>
+          <span style="font-size:11px;color:var(--muted)" id="portfolio-compare-lbl">База $1,000 · ожидание данных</span>
+        </div>
+        <svg id="portfolio-compare-svg" width="100%" height="155" viewBox="0 0 540 155" preserveAspectRatio="none" style="background:#090d16;border:1px solid var(--border);border-radius:8px"></svg>
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:7px;font-size:11px;color:var(--muted)">
+          <span><b style="color:#38bdf8">━ Синяя:</b> Real Demo (новые стратегии без Legacy)</span>
+          <span><b style="color:#a78bfa">━ Фиолетовая:</b> Суммарный полигон Live Shadow</span>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-header">
+          <h3 class="panel-title">🎯 Структура выходов (Ratchet BE / TP / SL) и Лидеры по монетам</h3>
+          <span style="font-size:11px;color:var(--muted)" id="legacy-isolated-lbl">Legacy изолировано: —</span>
+        </div>
+        <div id="portfolio-exits-box" style="font-size:11.5px;color:#cbd5e1;margin-bottom:10px">Загрузка структуры закрытий…</div>
+        <div style="border-top:1px solid var(--border);padding-top:8px" id="portfolio-coins-box">
+          <span style="color:var(--muted);font-size:11.5px">Загрузка статистики по торговым парам…</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- АДАПТИВНАЯ КАЛИБРОВКА ML ПРЯМО В ПРОСТРАНСТВЕ АНАЛИТИКИ -->
     <div class="panel">
       <div class="panel-header">
-        <h3 class="panel-title" id="booster-phase-title">🚀 Стратегия «Deposit Booster: $1,000 → $10,000»</h3>
+        <h3 class="panel-title">🧠 Адаптивная калибровка весов стратегий и порога ML (Contextual Bandit по Closed PnL)</h3>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="badge badge-green" id="ml-cal-status-badge">🧠 Авто-калибровка: АКТИВНА</span>
+          <button type="button" id="btn-run-ml-cal" class="btn-primary btn-sm">⚡ Пересчитать веса</button>
+          <button type="button" id="btn-toggle-ml-cal" class="btn-ghost btn-sm">ВКЛ / ВЫКЛ адаптацию</button>
+        </div>
+      </div>
+      <div class="kpi-strip" style="border-radius:8px;margin-bottom:10px;padding:7px 10px;border:1px solid var(--border)">
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Адаптивный порог ML</span><span class="kpi-mini-val pos-green" id="ml-rec-thr">58.0%</span><span class="kpi-mini-sub" id="ml-base-thr">Базовый порог: 58.0%</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Реальный Profit Factor</span><span class="kpi-mini-val" id="ml-port-pf">1.00</span><span class="kpi-mini-sub">По закрытым сделкам Bybit</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Win Rate портфеля</span><span class="kpi-mini-val" id="ml-port-wr">0.0%</span><span class="kpi-mini-sub" id="ml-port-wl">Побед: 0 / Стопов: 0</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Чистый результат (Net PnL)</span><span class="kpi-mini-val" id="ml-port-net">$0.00</span><span class="kpi-mini-sub">Учтено в калибраторе</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Лидер-стратегия</span><span class="kpi-mini-val" style="font-size:13px;color:#38bdf8" id="ml-top-strat">—</span><span class="kpi-mini-sub">Максимальный вес капитала</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Последняя калибровка</span><span class="kpi-mini-val" style="font-size:14px" id="ml-last-ts">—</span><span class="kpi-mini-sub">Синхронизация с Closed PnL</span></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Стратегия / Паттерн</th>
+              <th>Статус и Множитель веса</th>
+              <th>Сделок (Win / Loss)</th>
+              <th>Win Rate (%)</th>
+              <th>Profit Factor</th>
+              <th>Текущая серия (Streak)</th>
+              <th>Чистый PnL ($)</th>
+              <th>Поправка к оценке сигнала</th>
+            </tr>
+          </thead>
+          <tbody id="ml-cal-tbody"><tr><td colspan="8">Загрузка матрицы калибровки...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ДОПОЛНИТЕЛЬНЫЕ РАЗВЕРНУТЫЕ ТАБЛИЦЫ WFA И РАЗДЕЛЬНОГО УЧЁТА -->
+    <details class="diag-details">
+      <summary><span>🛡 WFA Gatekeeper — Исторический 180-дневный Rolling Walk-Forward</span><span style="font-size:11.5px;color:var(--muted);font-weight:400" id="wfa-val-updated">Обновлено: —</span></summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Стратегия</th><th>Статус допуска</th><th>OOS Сделок</th><th>Profit Factor</th><th>1x E[R]</th><th>2x Stress E[R]</th><th>WFE</th></tr></thead>
+          <tbody id="wfa-validation-tbody"><tr><td colspan="7" style="color:var(--muted)">Загрузка артефакта WFA...</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="diag-details">
+      <summary><span>🔬 Полные раздельные таблицы метрик: Live Shadow и Real Demo (Max DD, комиссии, удержание)</span><span style="font-size:11.5px;color:var(--muted);font-weight:400">Детальная телеметрия</span></summary>
+      <div style="margin-bottom:12px">
+        <div style="font-size:12px;font-weight:700;color:#c4b5fd;margin-bottom:6px">🧪 Live Shadow Полигон ($1k/страт.)</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Стратегия</th><th>Баланс $1k/страт.</th><th>Открыто / Закрыто</th><th>Win Rate</th><th>Profit Factor</th><th>Net PnL</th><th>Плавающий PnL</th><th>Ср. R</th><th>Max DD</th></tr></thead>
+            <tbody id="shadow-lab-tbody"><tr><td colspan="9" style="color:var(--muted)">Ожидание первых сигналов в Live Shadow...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:6px">📈 Раздельный учёт реальных Demo-ордеров</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Стратегия / Горизонт</th><th>Закрыто (Открыто)</th><th>Net PnL</th><th>Max DD</th><th>Ср. удержание</th><th>Ср. Realized R</th><th>Ср. слиппедж</th><th>Комиссии</th></tr></thead>
+            <tbody id="live-strat-metrics-tbody"><tr><td colspan="8" style="color:var(--muted)">Загрузка раздельного учёта...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- ПРОСТРАНСТВО 2: АВТОПИЛОТЫ, ПОЗИЦИИ И ИСТОРИЯ                             -->
+  <!-- ========================================================================= -->
+  <div id="ws-execution" class="tab-content">
+
+    <!-- ЖИВАЯ СВОДКА АКТИВНЫХ КОНТУРОВ И ОКОН СВЕЧЕЙ -->
+    <div id="live-stage-banner" class="panel" style="border:1px solid #38bdf8;background:linear-gradient(180deg, rgba(14,165,233,0.07), rgba(17,24,39,0.96));padding:9px 12px;margin-bottom:10px">
+      <div class="panel-header" style="margin-bottom:6px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-weight:700;color:#fff">⚡ Оперативный пульс контуров</span>
+          <span style="font-size:11px;color:#38bdf8;font-weight:600" id="stage-next-4h-timer">След. 4h-окно T1: —</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:8px" id="stage-strategies-grid">
+        <div style="background:#090d16;border:1px solid var(--border);border-radius:7px;padding:7px 10px;min-width:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
+            <button type="button" class="strat-link" data-strategy-detail="T1_DONCHIAN_TSMOM" style="color:#38bdf8">T1_DONCHIAN_TSMOM (4h)</button>
+            <span class="badge badge-blue" id="stage-t1-badge">Ожидание</span>
+          </div>
+          <div style="font-size:11.5px;color:#e2e8f0;margin-bottom:3px" id="stage-t1-reason">Загрузка статуса T1...</div>
+          <div style="font-size:10.5px;color:var(--muted)" id="stage-t1-stats">24ч: окон 0 · кандидатов 0 · отправлено 0 · сделки T1: 0 ($0.00)</div>
+        </div>
+        <div style="background:#090d16;border:1px solid var(--border);border-radius:7px;padding:7px 10px;min-width:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
+            <button type="button" class="strat-link" data-strategy-detail="B1_SQUEEZE_BREAKOUT" style="color:#c4b5fd">B1_SQUEEZE_BREAKOUT (15m/1h)</button>
+            <span class="badge badge-purple" id="stage-b1-badge">Ожидание</span>
+          </div>
+          <div style="font-size:11.5px;color:#e2e8f0;margin-bottom:3px" id="stage-b1-reason">Загрузка статуса B1...</div>
+          <div style="font-size:10.5px;color:var(--muted)" id="stage-b1-stats">24ч: окон 0 · кандидатов 0 · отправлено 0 · сделки B1: 0 ($0.00)</div>
+        </div>
+        <div style="background:#090d16;border:1px solid #4c1d95;border-radius:7px;padding:7px 10px;min-width:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
+            <b style="color:#a78bfa" id="dyn-shadow-title">🧪 Live Shadow Полигон ($1k/страт.)</b>
+            <span class="badge badge-purple" id="stage-shadow-badge">0 откр.</span>
+          </div>
+          <div style="font-size:11.5px;color:#e2e8f0;margin-bottom:3px" id="stage-shadow-reason">Ожидание первых сигналов Shadow Lab...</div>
+          <div style="font-size:10.5px;color:var(--muted)" id="stage-shadow-stats">Открыто: 0 · Закрыто: 0 · Риск: $15/сд. · Без конфликта тикеров</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ПУЛЬТ УПРАВЛЕНИЯ АВТОПИЛОТАМИ (3 КАРТОЧКИ) -->
+    <div class="strategy-deck">
+      <div class="strat-card" id="card-booster">
+        <div>
+          <div class="strat-header">
+            <h3 class="strat-title" id="dyn-booster-title" title="Расчётный капитал $1,000 на стратегию; на общем Demo-счёте без отдельных субаккаунтов">🚀 1. Автопилот Разгона (расч. $1k)</h3>
+            <span class="badge badge-blue" id="badge-booster-state">Загрузка…</span>
+          </div>
+          <div class="strat-metrics">
+            <div>Капитал: <b class="pos-green" id="deck-b-eq">—</b></div>
+            <div>Этап: <b id="deck-b-phase">—</b></div>
+            <div>Риск (Келли+HM): <b id="deck-b-risk">—</b></div>
+            <div>Слоты / циклы: <b id="deck-b-slots">—</b> · <span id="deck-b-cycles">—</span></div>
+          </div>
+        </div>
+        <div class="strat-actions">
+          <button type="button" id="btn-toggle-booster" class="btn-big-toggle btn-purple">🚀 ВКЛЮЧИТЬ АВТОПИЛОТ РАЗГОНА</button>
+          <button type="button" id="btn-once-booster" class="btn-ghost btn-sm" style="width:100%">⚡ Разовый скан + вход Разгона</button>
+        </div>
+      </div>
+
+      <div class="strat-card" id="card-core">
+        <div>
+          <div class="strat-header">
+            <h3 class="strat-title" title="Расчётный капитал $1,000 на стратегию; T1–T3, MR1, S2, C2–C3">🎯 2. Автотрейдинг Core (T1–T3 · MR1 · S2 · C2–C3)</h3>
+            <span class="badge badge-blue" id="badge-core-state">Загрузка…</span>
+          </div>
+          <div class="strat-metrics">
+            <div>Мин. оценка ML: <b><input type="number" id="core-min-prob" value="58" min="50" max="90" step="1" style="width:46px;padding:1px 4px">%</b></div>
+            <div>Базовый лимит: <b><input type="number" id="core-max-pos" value="4" min="1" max="12" step="1" style="width:42px;padding:1px 4px"></b></div>
+            <div>Факт. слоты: <b id="deck-c-slots">—</b></div>
+            <div>Циклы / плечо: <b id="deck-c-cycles">—</b> · <span id="deck-c-lev" style="color:var(--muted)">3x</span></div>
+          </div>
+        </div>
+        <div class="strat-actions">
+          <button type="button" id="btn-toggle-core" class="btn-big-toggle btn-primary">🎯 ВКЛЮЧИТЬ АВТОТРЕЙДИНГ CORE</button>
+          <button type="button" id="btn-once-core" class="btn-ghost btn-sm" style="width:100%">⚡ Разовый скан + вход Core</button>
+        </div>
+      </div>
+
+      <div class="strat-card" id="card-master">
+        <div>
+          <div class="strat-header">
+            <h3 class="strat-title">🛑 3. Главный пульт & Расписание</h3>
+            <span class="badge badge-blue" id="badge-guard-state">⏳ Smart Guard: Загрузка…</span>
+          </div>
+          <div class="strat-metrics">
+            <div>Интервал цикла:
+              <select id="autopilot-interval" style="padding:2px 5px">
+                <option value="60">1 мин</option>
+                <option value="180">3 мин</option>
+                <option value="300" selected>5 мин</option>
+                <option value="900">15 мин</option>
+              </select>
+            </div>
+            <div>След. скан через: <b id="deck-next-timer">—</b></div>
+            <div style="grid-column:span 2">Статус: <b id="deck-active-summary" style="color:#94a3b8">Загрузка состояния…</b></div>
+          </div>
+        </div>
+        <div class="strat-actions">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%">
+            <button type="button" id="btn-enable-both" class="btn-success" style="font-weight:700;padding:8px">⚡ ВКЛЮЧИТЬ ОБА</button>
+            <button type="button" id="btn-stop-all" class="btn-warning" style="font-weight:700;padding:8px">⏸ ВЫКЛЮЧИТЬ ВСЕ</button>
+          </div>
+          <button type="button" id="btn-emergency-stop" class="btn-danger btn-sm" style="width:100%;padding:6px">🚨 АВАРИЙНЫЙ СТОП (Стоп автопилотов + Закрыть все сделки)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ОТКРЫТЫЕ ПОЗИЦИИ И ОРДЕРА -->
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title">🟢 Открытые позиции на Bybit</h3>
+        <button type="button" id="btn-close-all" class="btn-danger btn-sm">🚨 Закрыть ВСЕ позиции</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Монета</th><th>Контур / Стратегия</th><th>Сторона</th><th>Объем</th><th>Вход</th><th>Марк. цена</th><th>PnL ($)</th><th>Возраст</th><th>Режим выхода</th><th>TP2</th><th>Stop Loss</th><th>Защита</th><th>Управление позицией</th></tr></thead>
+          <tbody id="positions-tbody"><tr><td colspan="13">Загрузка...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title">🕒 Активные лимитные и защитные ордера</h3>
+        <button type="button" id="btn-cancel-all" class="btn-warning btn-sm">🗑 Отменить ВСЕ ордера</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Монета</th><th>Сторона</th><th>Назначение</th><th>Объем</th><th>Цена / Триггер</th><th>Статус</th><th>Order ID</th><th>Действие</th></tr></thead>
+          <tbody id="orders-tbody"><tr><td colspan="8">Загрузка...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ПРОГРЕСС КАМПАНИИ DEPOSIT BOOSTER ($1k -> $10k) -->
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title" id="booster-phase-title">🚀 Кампания «Deposit Booster: $1,000 → $10,000»</h3>
         <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
           <span class="badge badge-green" id="booster-cb-badge">🛡 Дневной стоп-кран (-3%): В НОРМЕ</span>
           <button type="button" id="btn-training-mode" class="btn-purple btn-sm" title="Отключает дневной лимит -3% и кулдауны монет для непрерывного обучения на Demo">🧪 Режим обучения (Без лимита -3%): ВЫКЛ</button>
@@ -508,262 +752,10 @@ tbody tr:hover td:first-child { background:#152136; }
       </div>
     </div>
 
+    <!-- ИСТОРИЯ CLOSED PNL С ФИЛЬТРАМИ -->
     <div class="panel">
       <div class="panel-header">
-        <h3 class="panel-title">🔥 Деривативный сканер «OI + Funding + Liquidation Squeeze» (Информационный радар)</h3>
-        <span style="font-size:11.5px;color:var(--muted)" id="dyn-oi-note">В Demo Lab Автопилот Разгона торгует активные стратегии (20 пар, Pure SL/TP)</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Монета</th><th>Сетап / Паттерн</th><th>Класс</th><th>Направление</th><th>Цена входа</th>
-              <th>Δ OI (45м)</th><th>Funding Rate</th><th>L2 OBI (Топ-5)</th><th>TP1 (50%) / TP2</th><th>Stop Loss</th><th>Обоснование</th><th>Ручной вход</th>
-            </tr>
-          </thead>
-          <tbody id="oi-squeeze-tbody"><tr><td colspan="12">Сканирование Open Interest и Funding Rate...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА 2: ЕДИНЫЙ РЕЙТИНГ (SHADOW VS DEMO) + СИГНАЛЫ + ДИАГНОСТИКА -->
-  <div id="tab-signals" class="tab-content active">
-    <div class="panel" style="border-color:#a78bfa">
-      <div class="panel-header">
-        <div>
-          <h3 class="panel-title">🏆 Единый рейтинг стратегий — Live Shadow vs Real Demo</h3>
-          <div style="font-size:11px;color:var(--muted);margin-top:2px" id="unified-strat-subtitle">Сравнение Shadow ($1k/страт.) и реального Demo · клик по колонке сортирует</div>
-        </div>
-        <div class="filter-bar" id="unified-filter-bar">
-          <span class="filter-chip active" data-ufilter="ALL">Все</span>
-          <span class="filter-chip" data-ufilter="ACTIVE">В бою</span>
-          <span class="filter-chip" data-ufilter="OPEN">С позициями</span>
-          <span class="filter-chip" data-ufilter="PAUSED">На паузе</span>
-          <span style="font-size:11px;color:#c4b5fd;margin-left:4px" id="shadow-lab-summary-lbl">Открыто: 0 · Закрыто: 0</span>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table id="unified-strat-table">
-          <thead>
-            <tr>
-              <th class="sortable" data-usort="strategy_id">Стратегия</th>
-              <th>Статус</th>
-              <th class="sortable sort-desc" data-usort="sh_pnl">Shadow Net (Эквити)</th>
-              <th class="sortable" data-usort="sh_wr">Shadow WR / PF / R</th>
-              <th class="sortable" data-usort="dm_pnl">Real Demo Net</th>
-              <th class="sortable" data-usort="dm_trades">Demo Сд. / Слиппедж</th>
-              <th class="sortable" data-usort="delta">Δ (Demo − Shadow)</th>
-              <th>Управление</th>
-            </tr>
-          </thead>
-          <tbody id="unified-strat-tbody"><tr><td colspan="8" style="color:var(--muted)">Загрузка сводного рейтинга стратегий…</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title" id="dyn-signals-title">🎯 Актуальные сигналы стратегий (Demo Lab · 20 пар)</h3>
-        <span style="font-size:11.5px;color:var(--muted)" id="legacy-isolated-lbl">Legacy: —</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Монета</th><th>Стратегия</th><th>Направление</th><th>Вход</th><th>Stop Loss</th><th>TP2</th><th>Оценка сигнала</th><th>Вердикт</th><th>Исполнить в 1 клик</th></tr></thead>
-          <tbody id="signals-tbody"><tr><td colspan="9">Загрузка...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-
-    <details class="diag-details">
-      <summary><span>📊 Воронка стратегий за 24ч — Причины простоя и отказов</span><span style="font-size:11.5px;color:var(--muted);font-weight:400" id="funnel-24h-updated">Обновлено: —</span></summary>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Стратегия</th><th>Окон допуска</th><th>Кандидаты</th><th>Блок WFA/ML</th><th>Блок Guard/Биржа</th><th>Отправлено</th><th>Исполнено 24ч</th><th>Причина простоя / последнего блока</th></tr></thead>
-          <tbody id="strategy-funnel-tbody"><tr><td colspan="8" style="color:var(--muted)">Ожидание первого скана...</td></tr></tbody>
-        </table>
-      </div>
-    </details>
-
-    <details class="diag-details">
-      <summary><span>🛡 WFA Gatekeeper — Допуск стратегий по 180-дневному Rolling WFA</span><span style="font-size:11.5px;color:var(--muted);font-weight:400" id="wfa-val-updated">Обновлено: —</span></summary>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Стратегия</th><th>Статус допуска</th><th>OOS Сделок</th><th>Profit Factor</th><th>1x E[R]</th><th>2x Stress E[R]</th><th>WFE</th></tr></thead>
-          <tbody id="wfa-validation-tbody"><tr><td colspan="7" style="color:var(--muted)">Загрузка артефакта WFA...</td></tr></tbody>
-        </table>
-      </div>
-    </details>
-
-    <details class="diag-details">
-      <summary><span>🔬 Подробные раздельные таблицы: Live Shadow и Real Demo</span><span style="font-size:11.5px;color:var(--muted);font-weight:400">Max DD, удержание, комиссии</span></summary>
-      <div style="margin-bottom:12px">
-        <div style="font-size:12px;font-weight:700;color:#c4b5fd;margin-bottom:6px">🧪 Live Shadow Полигон ($1k/страт.)</div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Стратегия</th><th>Баланс $1k/страт.</th><th>Открыто / Закрыто</th><th>Win Rate</th><th>Profit Factor</th><th>Net PnL</th><th>Плавающий PnL</th><th>Ср. R</th><th>Max DD</th></tr></thead>
-            <tbody id="shadow-lab-tbody"><tr><td colspan="9" style="color:var(--muted)">Ожидание первых сигналов в Live Shadow...</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-      <div>
-        <div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:6px">📈 Раздельный учёт реальных Demo-ордеров</div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Стратегия / Горизонт</th><th>Закрыто (Открыто)</th><th>Net PnL</th><th>Max DD</th><th>Ср. удержание</th><th>Ср. Realized R</th><th>Ср. слиппедж</th><th>Комиссии</th></tr></thead>
-            <tbody id="live-strat-metrics-tbody"><tr><td colspan="8" style="color:var(--muted)">Загрузка раздельного учёта...</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-    </details>
-  </div>
-
-  <!-- ВКЛАДКА 3: ПОЗИЦИИ И ОРДЕРА -->
-  <div id="tab-positions" class="tab-content">
-    <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title">🟢 Открытые позиции на Bybit Demo</h3>
-        <button type="button" id="btn-close-all" class="btn-danger btn-sm">🚨 Закрыть ВСЕ позиции</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Монета</th><th>Контур / Стратегия</th><th>Сторона</th><th>Объем</th><th>Вход</th><th>Марк. цена</th><th>PnL ($)</th><th>Таймер</th><th>TP1 (50%)</th><th>TP2</th><th>Stop Loss</th><th>Защита</th><th>Действия</th></tr></thead>
-          <tbody id="positions-tbody"><tr><td colspan="13">Загрузка...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title">🕒 Активные лимитные и условные ордера</h3>
-        <button type="button" id="btn-cancel-all" class="btn-warning btn-sm">🗑 Отменить ВСЕ ордера</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Монета</th><th>Сторона</th><th>Назначение</th><th>Объем</th><th>Цена / Триггер</th><th>Статус</th><th>Order ID</th><th>Действие</th></tr></thead>
-          <tbody id="orders-tbody"><tr><td colspan="8">Загрузка...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА 4: WEBSOCKET -->
-  <div id="tab-ws" class="tab-content">
-    <div class="booster-top-grid">
-      <div class="panel">
-        <div class="panel-header"><h3 class="panel-title">📡 Живая микроструктура WebSocket (orderbook.50 + publicTrade)</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Монета</th><th>Mid / VAMP</th><th>Спред (б.п.)</th><th>L2 OBI (Топ-5)</th><th>Тиковый CVD ($)</th><th>Поток Buy/Sell</th><th>Возраст плиты</th><th>Ликв. (L/S $)</th><th>Быстрый вход</th></tr></thead>
-            <tbody id="ws-metrics-tbody"><tr><td colspan="9">Сбор потоковых данных...</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-header"><h3 class="panel-title">💥 Лента ликвидаций (allLiquidation)</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Время</th><th>Монета</th><th>Тип</th><th>Цена</th><th>Объем ($)</th></tr></thead>
-            <tbody id="ws-liq-tbody"><tr><td colspan="5">Ожидание принудительных ликвидаций на Bybit...</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА 5: СКРИНЕР -->
-  <div id="tab-screener" class="tab-content">
-    <div class="panel">
-      <div class="panel-header"><h3 class="panel-title">🔥 Рейтинг торговых пар Bybit V5 («Монеты в игре»: RVOL, NATR, Spread, MTF Bias)</h3></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Монета</th><th>Цена (Live)</th><th>Статус</th><th>In-Play Score</th><th>RVOL</th><th>NATR %</th><th>Спред %</th><th>MTF Bias</th><th>Быстрая сделка (Split TP)</th></tr></thead>
-          <tbody id="screener-tbody"><tr><td colspan="9">Загрузка...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА: РАДАР X (TWITTER) И НОВОСТНОЙ ФОН -->
-  <div id="tab-xnews" class="tab-content">
-    <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title">🐦 Радар X (Twitter) & Новостной Фильтр (Tree of Alpha + NLP Сентимент)</h3>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <span class="badge badge-green" id="xnews-panic-badge">🛡 Щит Black-Swan: В НОРМЕ</span>
-          <button type="button" id="btn-refresh-xnews" class="btn-primary btn-sm">🔄 Обновить твиты</button>
-          <button type="button" id="btn-toggle-xnews" class="btn-ghost btn-sm">ВКЛ / ВЫКЛ фильтр X</button>
-        </div>
-      </div>
-      <div class="kpi-strip" style="border-radius:8px;margin-bottom:12px;padding:8px 10px">
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Индекс X / News</span><span class="kpi-mini-val" id="xn-score">0.0</span><span class="kpi-mini-sub" id="xn-state">Нейтральный фон</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Бычьих триггеров</span><span class="kpi-mini-val pos-green" id="xn-bull">0</span><span class="kpi-mini-sub">Усиливают лонги (+10 б.)</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Медвежьих триггеров</span><span class="kpi-mini-val pos-red" id="xn-bear">0</span><span class="kpi-mini-sub">Блокируют опасные лонги</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Щит Чёрных Лебедей</span><span class="kpi-mini-val pos-green" id="xn-shield">АКТИВЕН</span><span class="kpi-mini-sub">Авто-блок при Hack/SEC</span></div>
-        <div class="kpi-mini" style="grid-column:span 2"><span class="kpi-mini-lbl">Монеты в фокусе X (Twitter) сейчас</span><span class="kpi-mini-val" style="font-size:13px;color:#38bdf8" id="xn-hot-coins">Ожидание данных...</span><span class="kpi-mini-sub">Тикеры с активным новостным фоном за последние 90 мин</span></div>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Время</th>
-              <th>Источник</th>
-              <th>Монета</th>
-              <th>Сентимент / Балл</th>
-              <th>Заголовок твита / срочной новости</th>
-              <th>Триггеры NLP</th>
-              <th>Быстрая сделка</th>
-            </tr>
-          </thead>
-          <tbody id="xnews-tbody"><tr><td colspan="7">Загрузка ленты X (Twitter) и новостей...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА: АВТОКАЛИБРОВКА ML ПО CLOSED PNL -->
-  <div id="tab-ml" class="tab-content">
-    <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title">🧠 Адаптивная калибровка весов стратегий и порога ML (Contextual Bandit)</h3>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <span class="badge badge-green" id="ml-cal-status-badge">🧠 Авто-калибровка: АКТИВНА</span>
-          <button type="button" id="btn-run-ml-cal" class="btn-primary btn-sm">⚡ Пересчитать веса</button>
-          <button type="button" id="btn-toggle-ml-cal" class="btn-ghost btn-sm">ВКЛ / ВЫКЛ адаптацию</button>
-        </div>
-      </div>
-      <div class="kpi-strip" style="border-radius:8px;margin-bottom:12px;padding:8px 10px">
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Адаптивный порог ML</span><span class="kpi-mini-val pos-green" id="ml-rec-thr">58.0%</span><span class="kpi-mini-sub" id="ml-base-thr">Базовый порог: 58.0%</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Реальный Profit Factor</span><span class="kpi-mini-val" id="ml-port-pf">1.00</span><span class="kpi-mini-sub">По закрытым сделкам Bybit</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Win Rate портфеля</span><span class="kpi-mini-val" id="ml-port-wr">0.0%</span><span class="kpi-mini-sub" id="ml-port-wl">Побед: 0 / Стопов: 0</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Чистый результат (Net PnL)</span><span class="kpi-mini-val" id="ml-port-net">$0.00</span><span class="kpi-mini-sub">Учтено в калибраторе</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Лидер-стратегия</span><span class="kpi-mini-val" style="font-size:13px;color:#38bdf8" id="ml-top-strat">—</span><span class="kpi-mini-sub">Максимальный вес капитала</span></div>
-        <div class="kpi-mini"><span class="kpi-mini-lbl">Последняя калибровка</span><span class="kpi-mini-val" style="font-size:14px" id="ml-last-ts">—</span><span class="kpi-mini-sub">Синхронизация с Closed PnL</span></div>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Стратегия / Паттерн</th>
-              <th>Статус и Множитель веса</th>
-              <th>Сделок (Win / Loss)</th>
-              <th>Win Rate (%)</th>
-              <th>Profit Factor</th>
-              <th>Текущая серия (Streak)</th>
-              <th>Чистый PnL ($)</th>
-              <th>Поправка к оценке сигнала</th>
-            </tr>
-          </thead>
-          <tbody id="ml-cal-tbody"><tr><td colspan="8">Загрузка матрицы калибровки...</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА 6: ИСТОРИЯ -->
-  <div id="tab-history" class="tab-content">
-    <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title">💰 История закрытых сделок и частичных тейков TP1 (Closed PnL)</h3>
+        <h3 class="panel-title">💰 История закрытых сделок (Closed PnL)</h3>
         <div class="filter-bar">
           <select id="hist-filter-strat" style="padding:3px 7px;font-size:11.5px"><option value="">Все стратегии</option></select>
           <input type="text" id="hist-filter-sym" placeholder="Монета (напр. SOL)" style="width:130px;padding:3px 7px;font-size:11.5px">
@@ -780,14 +772,207 @@ tbody tr:hover td:first-child { background:#152136; }
     </div>
   </div>
 
+  <!-- ========================================================================= -->
+  <!-- ПРОСТРАНСТВО 3: РЫНОК, СИГНАЛЫ И ВОРОНКА (БЕЗ РУЧНЫХ КНОПОК ЛОНГ/ШОРТ)    -->
+  <!-- ========================================================================= -->
+  <div id="ws-market" class="tab-content">
+
+    <!-- МАКРО-РЕЖИМ (COARSE HMM GATE) И ДЕЛЬТА-НЕЙТРАЛЬНЫЙ FUNDING CARRY -->
+    <div class="analytics-two-col">
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-header">
+          <h3 class="panel-title">🧭 Макро-режим волатильности (Coarse Regime Gate · BTC/ETH 4h)</h3>
+          <span class="badge badge-blue" id="coarse-regime-badge">Ожидание скана</span>
+        </div>
+        <div id="coarse-regime-box" style="font-size:12px;color:#cbd5e1;line-height:1.55">
+          Данные режима волатильности появятся после выполнения рыночного скана.
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-header">
+          <h3 class="panel-title">💵 Дельта-нейтральный Funding Carry Радар (Spot Long + Perp Short)</h3>
+          <span class="badge badge-green" id="carry-count-badge">0 пар</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Монета</th><th>Ставка 8ч</th><th>Оценка чистой APR</th><th>Basis %</th><th>Статус</th></tr></thead>
+            <tbody id="carry-opportunities-tbody"><tr><td colspan="5" style="color:var(--muted)">Ожидание расчёта ставок фандинга...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ЖИВАЯ 24-ЧАСОВАЯ ВОРОНКА СТРАТЕГИЙ -->
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title">📊 Воронка стратегий за 24ч — Причины ожидания и отсева</h3>
+        <span style="font-size:11.5px;color:var(--muted)" id="funnel-24h-updated">Обновлено: —</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Стратегия</th><th>Окон допуска</th><th>Кандидаты</th><th>Блок WFA/ML</th><th>Блок Guard/Биржа</th><th>Отправлено</th><th>Исполнено 24ч</th><th>Причина ожидания / последнего отсева</th></tr></thead>
+          <tbody id="strategy-funnel-tbody"><tr><td colspan="8" style="color:var(--muted)">Ожидание первого скана...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- АКТУАЛЬНЫЕ СИГНАЛЫ СКАНА (ЧИСТАЯ АНАЛИТИКА АВТОПИЛОТОВ) -->
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title" id="dyn-signals-title">🎯 Актуальные сигналы последнего скана</h3>
+        <span style="font-size:11.5px;color:var(--muted)">Исполняются автоматически включёнными контурами Core и Разгон</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Монета</th><th>Стратегия</th><th>Направление</th><th>Вход</th><th>Stop Loss</th><th>TP2</th><th>План R:R · Ордер</th><th>Оценка ML</th><th>Вердикт Совета</th></tr></thead>
+          <tbody id="signals-tbody"><tr><td colspan="9">Нажмите «🔍 Скан» для расчёта свежих сигналов...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- OI + FUNDING SQUEEZE РАДАР И СКРИНЕР «МОНЕТЫ В ИГРЕ» -->
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title">🔥 Деривативный радар «OI + Funding + Liquidation Squeeze»</h3>
+        <span style="font-size:11.5px;color:var(--muted)" id="dyn-oi-note">Аналитический радар аномалий открытого интереса и ставок фандинга</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Монета</th><th>Сетап / Паттерн</th><th>Класс</th><th>Направление</th><th>Ориентир цены</th>
+              <th>Δ OI (45м)</th><th>Funding Rate</th><th>L2 OBI (Топ-5)</th><th>Уровни TP1 / TP2</th><th>Уровень SL</th><th>Обоснование</th>
+            </tr>
+          </thead>
+          <tbody id="oi-squeeze-tbody"><tr><td colspan="11">Сканирование Open Interest и Funding Rate...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header"><h3 class="panel-title">🔥 Скринер торговых пар Bybit V5 («Монеты в игре»: RVOL, NATR, Spread, MTF Bias)</h3></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Монета</th><th>Цена (Live)</th><th>Статус</th><th>In-Play Score</th><th>RVOL</th><th>NATR %</th><th>Спред %</th><th>MTF Bias</th></tr></thead>
+          <tbody id="screener-tbody"><tr><td colspan="8">Загрузка...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- МИКРОСТРУКТУРА WEBSOCKET И ЛИКВИДАЦИИ -->
+    <div class="booster-top-grid">
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">📡 Микроструктура WebSocket L2 (orderbook.50 + publicTrade)</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Монета</th><th>Mid / VAMP</th><th>Спред (б.п.)</th><th>L2 OBI (Топ-5)</th><th>Тиковый CVD ($)</th><th>Поток Buy/Sell</th><th>Возраст плиты</th><th>Ликв. (L/S $)</th></tr></thead>
+            <tbody id="ws-metrics-tbody"><tr><td colspan="8">Сбор потоковых данных...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">💥 Лента крупных ликвидаций (allLiquidation)</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Время</th><th>Монета</th><th>Тип</th><th>Цена</th><th>Объем ($)</th></tr></thead>
+            <tbody id="ws-liq-tbody"><tr><td colspan="5">Ожидание принудительных ликвидаций на Bybit...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- РАДАР X (TWITTER) И НОВОСТИ -->
+    <div class="panel">
+      <div class="panel-header">
+        <h3 class="panel-title">🐦 Радар X (Twitter) & Новостной Фильтр (Tree of Alpha + NLP Сентимент)</h3>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="badge badge-green" id="xnews-panic-badge">🛡 Щит Black-Swan: В НОРМЕ</span>
+          <button type="button" id="btn-refresh-xnews" class="btn-primary btn-sm">🔄 Обновить твиты</button>
+          <button type="button" id="btn-toggle-xnews" class="btn-ghost btn-sm">ВКЛ / ВЫКЛ фильтр X</button>
+        </div>
+      </div>
+      <div class="kpi-strip" style="border-radius:8px;margin-bottom:10px;padding:7px 10px;border:1px solid var(--border)">
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Индекс X / News</span><span class="kpi-mini-val" id="xn-score">0.0</span><span class="kpi-mini-sub" id="xn-state">Нейтральный фон</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Бычьих триггеров</span><span class="kpi-mini-val pos-green" id="xn-bull">0</span><span class="kpi-mini-sub">Усиливают лонги (+10 б.)</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Медвежьих триггеров</span><span class="kpi-mini-val pos-red" id="xn-bear">0</span><span class="kpi-mini-sub">Блокируют опасные лонги</span></div>
+        <div class="kpi-mini"><span class="kpi-mini-lbl">Щит Чёрных Лебедей</span><span class="kpi-mini-val pos-green" id="xn-shield">АКТИВЕН</span><span class="kpi-mini-sub">Авто-блок при Hack/SEC</span></div>
+        <div class="kpi-mini" style="grid-column:span 2"><span class="kpi-mini-lbl">Монеты в фокусе X (Twitter) сейчас</span><span class="kpi-mini-val" style="font-size:13px;color:#38bdf8" id="xn-hot-coins">Ожидание данных...</span><span class="kpi-mini-sub">Тикеры с активным новостным фоном за последние 90 мин</span></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Время</th><th>Источник</th><th>Монета</th><th>Сентимент / Балл</th><th>Заголовок твита / срочной новости</th><th>Триггеры NLP</th>
+            </tr>
+          </thead>
+          <tbody id="xnews-tbody"><tr><td colspan="6">Загрузка ленты X (Twitter) и новостей...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- ПРОСТРАНСТВО 4: НАСТРОЙКИ, ЛИМИТЫ И КОНТУР                                -->
+  <!-- ========================================================================= -->
+  <div id="ws-config" class="tab-content">
+    <div class="analytics-two-col">
+      <!-- РЕЖИМ DEMO LAB И ПРОЗРАЧНАЯ СВОДКА ЛИМИТОВ -->
+      <div class="panel" style="margin-bottom:0;border-color:#a78bfa">
+        <div class="panel-header">
+          <h3 class="panel-title">🧪 Режим полигона Demo Lab и Фактические лимиты слотов</h3>
+          <button type="button" id="btn-toggle-demo-lab" class="btn-purple btn-sm">🧪 Переключить Demo Lab</button>
+        </div>
+        <div style="font-size:12px;color:#cbd5e1;line-height:1.5;margin-bottom:10px" id="cfg-demolab-explain">
+          В режиме <b>Demo Lab</b> на счёте Bybit Demo одновременно тестируются как стратегии со статусом <b>WFA PASSED</b>, так и экспериментальные стратегии отбора — каждая от расчётного пода <b>$1,000</b> ($15 риска на сделку). При выключении Demo Lab остаются только стратегии со строгим пропуском WFA Gatekeeper.
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Параметр риска / слотов</th><th>Базовая настройка</th><th>Фактически активно сейчас</th></tr></thead>
+            <tbody id="cfg-effective-limits-tbody">
+              <tr><td colspan="3" style="color:var(--muted)">Загрузка параметров портфеля...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- АРХИТЕКТУРА СОПРОВОЖДЕНИЯ И ЗАЩИТ (V61) -->
+      <div class="panel" style="margin-bottom:0;border-color:#38bdf8">
+        <div class="panel-header">
+          <h3 class="panel-title">🛡 Архитектура защит и сопровождения позиций (KAIROS v61)</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" id="btn-open-sg-from-cfg" class="btn-primary btn-sm">⚙️ Изменить параметры защиты</button>
+            <button type="button" id="btn-open-env-from-cfg" class="btn-ghost btn-sm">🔐 Ключи и Чек-лист</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:#cbd5e1;line-height:1.45">
+          <div style="background:#090d16;border:1px solid var(--border);border-radius:8px;padding:8px 10px">
+            <b style="color:#34d399">1. Системные стратегии Core и Разгон (основной контур):</b><br>
+            • <b>Fresh Bar Gate + Entry Drift Guard:</b> вход только на свежем закрытии свечи и отклонении цены ≤ 0.35R.<br>
+            • <b>R:R Drift Guard:</b> отмена лимитной погони Limit Chaser при уходе цены более 0.30% от расчётного входа.<br>
+            • <b>Asymmetric Ratchet:</b> перевод стоп-лосса в гарантированный плюс <b>БУ + 0.20R</b> после достижения <b>+1.45R</b> (интрадей) или <b>+2.0R</b> (свинг 4h), не обрезая раннюю прибыль.
+          </div>
+          <div style="background:#090d16;border:1px solid var(--border);border-radius:8px;padding:8px 10px">
+            <b style="color:#38bdf8">2. Глобальные портфельные щиты:</b><br>
+            • <b>Dead-Man's Switch (30с):</b> автоматическая отмена входных ордеров при обрыве WebSocket.<br>
+            • <b>3-уровневый Kill-Switch Автотрейдинга:</b> снижение риска вдвое при просадке −8% от пика и стоп входов при −15%.<br>
+            • <b>Изолированная маржа:</b> принудительный режим Isolated Margin с плечом до 3x (до 5x на выделенном субаккаунте Booster).
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div>
 
-<!-- ДЕТАЛЬНАЯ СТРАНИЦА СТРАТЕГИИ -->
+<!-- ========================================================================= -->
+<!-- ДЕТАЛЬНАЯ СТРАНИЦА СТРАТЕГИИ: ПАСПОРТ, ВЫВОДЫ, ЭКВИТИ И ТРИАНГУЛЯЦИЯ      -->
+<!-- ========================================================================= -->
 <div id="strategy-detail-view" class="container" style="display:none">
   <div class="panel" style="border-color:#38bdf8;background:linear-gradient(180deg, rgba(14,165,233,0.08), rgba(17,24,39,0.97))">
     <div class="panel-header" style="margin-bottom:8px">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <button type="button" id="btn-sd-back" class="btn-primary btn-sm">← Назад к дашборду</button>
+        <button type="button" id="btn-sd-back" class="btn-primary btn-sm">← Назад к матрице стратегий</button>
         <h2 style="margin:0;font-size:16.5px;color:#fff" id="sd-title">Стратегия</h2>
         <select id="sd-strategy-select" title="Быстрый переход к другой стратегии" style="padding:4px 8px;font-size:11.5px;font-weight:600;background:#0f172a;border-color:#38bdf8">
           <option value="">Переключить стратегию…</option>
@@ -797,14 +982,42 @@ tbody tr:hover td:first-child { background:#152136; }
         <span class="badge badge-purple" id="sd-tier-badge">—</span>
       </div>
       <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-        <button type="button" id="btn-sd-toggle-pause" class="btn-warning btn-sm" title="Поставить стратегию на паузу или вернуть в Demo-торги без перезапуска сервера">⏸ Пауза в Demo</button>
+        <select id="sd-period-select" title="Срез периода для метрик стратегии" style="padding:4px 8px;font-size:11.5px;background:#0f172a;border-color:#38bdf8">
+          <option value="all">Период: За всё время</option>
+          <option value="release">Период: С релиза</option>
+          <option value="7d">Период: 7 дней</option>
+          <option value="24h">Период: 24 часа</option>
+          <option value="checkpoint">Период: С моей метки</option>
+        </select>
+        <button type="button" id="btn-sd-toggle-pause" class="btn-warning btn-sm" title="Полностью остановить стратегию в Real Demo и Live Shadow или вернуть в работу">⏸ Полная пауза</button>
         <span style="font-size:11px;color:var(--muted)" id="sd-updated">Обновлено: —</span>
         <button type="button" id="btn-sd-refresh" class="btn-ghost btn-sm">🔄 Обновить</button>
       </div>
     </div>
-    <div style="font-size:12.5px;color:#e2e8f0;margin-bottom:6px" id="sd-desc">Загрузка описания стратегии...</div>
-    <div style="font-size:11.5px;color:var(--muted)" id="sd-params">Таймфрейм: — · Горизонт: — · Ордер: — · Риск: —</div>
-    <div id="sd-exit-breakdown-box" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:11.5px;color:#cbd5e1"></div>
+    <div style="font-size:12.5px;color:#e2e8f0;margin-bottom:5px" id="sd-desc">Загрузка описания стратегии...</div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px" id="sd-params">Таймфрейм: — · Горизонт: — · Ордер: — · Риск: —</div>
+
+    <!-- 4 СТРУКТУРНЫЕ КАРТОЧКИ ПАСПОРТА И АВТО-ВЫВОДА -->
+    <div class="passport-grid" id="sd-passport-grid">
+      <div class="passport-card">
+        <span class="passport-lbl">🎯 1. Условие входа</span>
+        <div class="passport-txt" id="sd-pass-entry">—</div>
+      </div>
+      <div class="passport-card">
+        <span class="passport-lbl">🛡 2. Фильтры и выборка ML</span>
+        <div class="passport-txt" id="sd-pass-filters">—</div>
+      </div>
+      <div class="passport-card">
+        <span class="passport-lbl">📐 3. Выход и защита Ratchet</span>
+        <div class="passport-txt" id="sd-pass-exit">—</div>
+      </div>
+      <div class="passport-card" style="border-color:#38bdf8">
+        <span class="passport-lbl">💡 4. Авто-вывод по результатам</span>
+        <div class="passport-txt" id="sd-pass-verdict">—</div>
+      </div>
+    </div>
+
+    <div id="sd-exit-breakdown-box" style="padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:11.5px;color:#cbd5e1"></div>
   </div>
 
   <div class="sd-kpi-grid">

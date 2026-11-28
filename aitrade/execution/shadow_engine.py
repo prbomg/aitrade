@@ -383,6 +383,8 @@ class LiveShadowEngine:
                     "strategy_id": s_id,
                     "symbol": sym,
                     "side": side,
+                    "opened_ts": float(o_ts or 0.0),
+                    "closed_ts": float(c_ts or 0.0),
                     "entry_px": round(e_px, 6),
                     "exit_px": round(x_px, 6),
                     "pnl_usd": round(pnl, 2),
@@ -395,14 +397,91 @@ class LiveShadowEngine:
         self._closed_cache_ver = cache_key
         return self._closed_cache
 
-    def get_summary(self, bbo_map: Optional[Dict[str, Tuple[float, float]]] = None) -> Dict[str, Any]:
+    def get_summary(
+        self,
+        bbo_map: Optional[Dict[str, Tuple[float, float]]] = None,
+        since_ts: Optional[float] = None,
+    ) -> Dict[str, Any]:
         bbo = bbo_map or {}
+        cutoff = float(since_ts) if (since_ts is not None and float(since_ts) > 0) else 0.0
         with self._lock, self._connect() as conn:
-            closed_by_strat, closed_list = self._load_closed_agg_locked(conn)
+            closed_by_strat_all, closed_list_all = self._load_closed_agg_locked(conn)
             open_rows = conn.execute(
                 "SELECT id, strategy_id, symbol, side, opened_ts, entry_px, sl_px, tp_px, qty, signal_id, signal_created_ms "
                 "FROM shadow_trades WHERE status='OPEN' ORDER BY opened_ts ASC"
             ).fetchall()
+
+        if cutoff > 0.0:
+            closed_list = [c for c in closed_list_all if float(c.get("closed_ts") or 0.0) >= cutoff]
+            closed_by_strat: Dict[str, Dict[str, Any]] = {}
+            for c in closed_list:
+                s_id = str(c.get("strategy_id") or "")
+                pnl = float(c.get("pnl_usd") or 0.0)
+                r_mult = float(c.get("realized_r") or 0.0)
+                o_ts_c = float(c.get("opened_ts") or 0.0)
+                c_ts_c = float(c.get("closed_ts") or 0.0)
+                st = closed_by_strat.setdefault(
+                    s_id,
+                    {
+                        "strategy_id": s_id,
+                        "pod_capital_usd": self.POD_CAPITAL_USD,
+                        "closed_trades": 0,
+                        "wins": 0,
+                        "losses": 0,
+                        "gross_profit": 0.0,
+                        "gross_loss": 0.0,
+                        "net_pnl_usd": 0.0,
+                        "r_sum": 0.0,
+                        "hold_h_sum": 0.0,
+                        "eq_peak": 0.0,
+                        "eq_cur": 0.0,
+                        "max_dd_usd": 0.0,
+                    },
+                )
+                st["closed_trades"] += 1
+                if pnl > 0:
+                    st["wins"] += 1
+                    st["gross_profit"] += pnl
+                elif pnl < 0:
+                    st["losses"] += 1
+                    st["gross_loss"] += abs(pnl)
+                st["net_pnl_usd"] += pnl
+                st["r_sum"] += r_mult
+                st["hold_h_sum"] += max(0.0, (c_ts_c - o_ts_c) / 3600.0)
+                st["eq_cur"] += pnl
+                if st["eq_cur"] > st["eq_peak"]:
+                    st["eq_peak"] = st["eq_cur"]
+                dd = st["eq_peak"] - st["eq_cur"]
+                if dd > st["max_dd_usd"]:
+                    st["max_dd_usd"] = dd
+        else:
+            closed_list = closed_list_all
+            closed_by_strat = closed_by_strat_all
+
+        spark_by_strat: Dict[str, List[float]] = {}
+        agg_curve_pts: List[float] = [1000.0]
+        exit_totals: Dict[str, int] = {"TP": 0, "RATCHET_BE": 0, "TIME_STOP": 0, "SL": 0, "OTHER": 0}
+        coin_stats: Dict[str, Dict[str, Any]] = {}
+        for c in closed_list:
+            s_id_c = str(c.get("strategy_id") or "")
+            pnl_c = float(c.get("pnl_usd") or 0.0)
+            sp = spark_by_strat.setdefault(s_id_c, [self.POD_CAPITAL_USD])
+            sp.append(round(sp[-1] + pnl_c, 2))
+            agg_curve_pts.append(round(agg_curve_pts[-1] + pnl_c, 2))
+            rsn_c = str(c.get("exit_reason") or "").upper()
+            if rsn_c == "SL" and pnl_c > 0:
+                exit_totals["RATCHET_BE"] += 1
+            elif rsn_c in ("TP", "TIME_STOP", "SL"):
+                exit_totals[rsn_c] += 1
+            else:
+                exit_totals["OTHER"] += 1
+            sym_c = str(c.get("symbol") or "")
+            if sym_c:
+                cs = coin_stats.setdefault(sym_c, {"symbol": sym_c, "trades": 0, "wins": 0, "net_pnl_usd": 0.0})
+                cs["trades"] += 1
+                if pnl_c > 0:
+                    cs["wins"] += 1
+                cs["net_pnl_usd"] = round(cs["net_pnl_usd"] + pnl_c, 2)
 
         by_strat: Dict[str, Dict[str, Any]] = {
             k: dict(v, open_trades=0, unrealized_pnl_usd=0.0) for k, v in closed_by_strat.items()
@@ -458,6 +537,12 @@ class LiveShadowEngine:
             n = st["closed_trades"]
             pf = round(st["gross_profit"] / st["gross_loss"], 2) if st["gross_loss"] > 0 else None
             wr = round((st["wins"] / n) * 100.0, 1) if n > 0 else 0.0
+            raw_sp = spark_by_strat.get(s_id, [1000.0, round(1000.0 + st["net_pnl_usd"], 2)])
+            if len(raw_sp) > 18:
+                step_s = max(1, len(raw_sp) // 16)
+                sp_pts = [raw_sp[i] for i in range(0, len(raw_sp) - 1, step_s)] + [raw_sp[-1]]
+            else:
+                sp_pts = raw_sp
             leaderboard.append(
                 {
                     "strategy_id": s_id,
@@ -471,17 +556,30 @@ class LiveShadowEngine:
                     "avg_r": round(st["r_sum"] / n, 3) if n > 0 else None,
                     "avg_hold_hours": round(st["hold_h_sum"] / n, 1) if n > 0 else None,
                     "max_dd_usd": round(st["max_dd_usd"], 2),
+                    "sparkline": sp_pts,
                 }
             )
         leaderboard.sort(key=lambda x: (x["net_pnl_usd"] + x["unrealized_pnl_usd"], x["closed_trades"]), reverse=True)
 
+        if len(agg_curve_pts) > 60:
+            step_a = max(1, len(agg_curve_pts) // 55)
+            agg_curve_pts = [agg_curve_pts[i] for i in range(0, len(agg_curve_pts) - 1, step_a)] + [agg_curve_pts[-1]]
+
+        coins_sorted = sorted(coin_stats.values(), key=lambda x: x["net_pnl_usd"], reverse=True)
+        for cs in coins_sorted:
+            cs["win_rate_pct"] = round((cs["wins"] / cs["trades"]) * 100.0, 1) if cs["trades"] > 0 else 0.0
+
         return {
             "enabled": True,
+            "since_ts": cutoff if cutoff > 0 else None,
             "pod_capital_usd": self.POD_CAPITAL_USD,
             "risk_per_trade_usd": self.RISK_PER_TRADE_USD,
             "total_open": len(open_list),
             "total_closed": len(closed_list),
             "leaderboard": leaderboard,
+            "aggregate_curve": agg_curve_pts,
+            "exit_breakdown": exit_totals,
+            "coin_breakdown": coins_sorted,
             "open_positions": open_list[-30:][::-1],
             "recent_closed": closed_list[-30:][::-1],
         }
@@ -490,10 +588,12 @@ class LiveShadowEngine:
         self,
         strategy_id: str,
         bbo_map: Optional[Dict[str, Tuple[float, float]]] = None,
+        since_ts: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Возвращает полную статистику Live Shadow для конкретной стратегии: KPI, кривую капитала, открытые и закрытые сделки."""
         sid = str(strategy_id or "").strip()
         bbo = bbo_map or {}
+        cutoff = float(since_ts) if (since_ts is not None and float(since_ts) > 0) else 0.0
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, symbol, side, status, opened_ts, closed_ts, entry_px, sl_px, tp_px, exit_px, qty, notional_usd, risk_usd, fees_usd, pnl_usd, realized_r, exit_reason, signal_id, signal_created_ms "
@@ -505,13 +605,14 @@ class LiveShadowEngine:
         closed_list: List[Dict[str, Any]] = []
         curve: List[float] = [self.POD_CAPITAL_USD]
         exit_counts: Dict[str, int] = {"TP": 0, "SL": 0, "TIME_STOP": 0, "OTHER": 0}
+        ratchet_be_wins = 0
         wins = losses = 0
         gp = gl = net_pnl = upnl_sum = r_sum = hold_h_sum = fees_sum = 0.0
         eq_cur = eq_peak = max_dd = 0.0
 
         open_rows = [r for r in rows if r[3] == "OPEN"]
         closed_rows = sorted(
-            (r for r in rows if r[3] != "OPEN"),
+            (r for r in rows if r[3] != "OPEN" and (cutoff <= 0.0 or float(r[5] or 0.0) >= cutoff)),
             key=lambda r: (float(r[5] or 0.0), float(r[4] or 0.0)),
         )
         for r in open_rows + closed_rows:
@@ -555,6 +656,8 @@ class LiveShadowEngine:
                 eq_cur += pnl
                 curve.append(round(self.POD_CAPITAL_USD + eq_cur, 2))
                 r_key = str(reason or "").upper()
+                if r_key == "SL" and pnl > 0:
+                    ratchet_be_wins += 1
                 if r_key in ("TP", "SL", "TIME_STOP"):
                     exit_counts[r_key] += 1
                 else:
@@ -607,6 +710,7 @@ class LiveShadowEngine:
             "avg_hold_hours": round(hold_h_sum / n, 1) if n > 0 else None,
             "max_dd_usd": round(max_dd, 2),
             "exit_breakdown": exit_counts,
+            "ratchet_be_wins": ratchet_be_wins,
             "equity_curve": curve[-120:],
             "open_positions": open_list[::-1],
             "closed_trades_list": closed_list[-60:][::-1],

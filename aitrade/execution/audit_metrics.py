@@ -254,14 +254,15 @@ def compute_live_strategy_metrics(
     target_strategies: Optional[Tuple[str, ...]] = LIVE_ACTIVE_STRATEGIES,
     now_ts: Optional[float] = None,
     trace_limit: Optional[int] = 50,
+    since_ms: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Строит раздельный учёт боевых стратегий (T1_DONCHIAN_TSMOM, B1_SQUEEZE_BREAKOUT)
-    в отрыве от legacy-истории и формирует сквозную трассировку исполнения:
-    intent_id -> signal_entry_px -> actual_fill_px -> slippage_bps -> fees -> hold_hours -> realized_r.
+    Строит раздельный учёт боевых стратегий в отрыве от legacy-истории (с поддержкой фильтра периода since_ms)
+    и формирует сквозную трассировку исполнения + портфельные срезы (кривая эквити, монеты, исходы).
     """
     now_s = float(now_ts if now_ts is not None else time.time())
     cutoff_24h_ms = int((now_s - 86400.0) * 1000)
+    cutoff_period_ms = int(since_ms) if (since_ms is not None and int(since_ms) > 0) else 0
 
     target_set = set(target_strategies) if target_strategies is not None else None
     closed_by_strat: Dict[str, List[Dict[str, Any]]] = {s: [] for s in (target_strategies or ())}
@@ -310,6 +311,9 @@ def compute_live_strategy_metrics(
         # Связываем закрытые сделки по entry_intent_id
         closed_by_intent: Dict[str, List[Dict[str, Any]]] = {}
         for r in closed_rows:
+            upd_ms = int(r.get("updatedTime") or 0)
+            if cutoff_period_ms > 0 and upd_ms > 0 and upd_ms < cutoff_period_ms:
+                continue
             oid = str(r.get("orderId") or r.get("updatedTime") or "")
             sym = str(r.get("symbol") or "")
             dk = (acc_name, oid, sym)
@@ -448,6 +452,11 @@ def compute_live_strategy_metrics(
             else:
                 status = "REJECTED" if intent_obj.get("error") else "PENDING"
 
+            if cutoff_period_ms > 0 and status != "OPEN":
+                ref_filter_ms = closed_ms or opened_ms or created_ms
+                if ref_filter_ms > 0 and ref_filter_ms < cutoff_period_ms:
+                    continue
+
             traces.append(
                 {
                     "intent_id": iid,
@@ -501,6 +510,13 @@ def compute_live_strategy_metrics(
         slips = [t["slippage_bps"] for t in s_traces if t["slippage_bps"] is not None]
         fees_sum = round(sum(float(t.get("fees_usd") or 0.0) for t in s_traces), 4)
 
+        sp_curve = [1000.0]
+        for p_val in pnls:
+            sp_curve.append(round(sp_curve[-1] + p_val, 2))
+        if len(sp_curve) > 18:
+            st_c = max(1, len(sp_curve) // 16)
+            sp_curve = [sp_curve[i] for i in range(0, len(sp_curve) - 1, st_c)] + [sp_curve[-1]]
+
         by_strategy[s_id] = {
             "strategy_id": s_id,
             "horizon_label": STRATEGY_HORIZON_LABELS.get(s_id, "Интрадей / Разгон"),
@@ -517,10 +533,47 @@ def compute_live_strategy_metrics(
             "avg_slippage_bps": round(sum(slips) / len(slips), 2) if slips else None,
             "total_fees_usd": fees_sum,
             "traced_intents": len(s_traces),
+            "sparkline": sp_curve,
         }
 
+    # Портфельная кривая новых стратегий Demo + срез по монетам и причинам выходов
+    all_closed_chron = sorted(
+        [t for t in traces if t.get("status") == "CLOSED" and t.get("closed_pnl_usd") is not None],
+        key=lambda x: int(x.get("opened_ms") or 0),
+    )
+    demo_port_curve = [1000.0]
+    demo_exit_totals = {"TP": 0, "RATCHET_BE": 0, "TIME_STOP": 0, "SL": 0, "OTHER": 0}
+    demo_coins: Dict[str, Dict[str, Any]] = {}
+    for tr in all_closed_chron:
+        pv = float(tr.get("closed_pnl_usd") or 0.0)
+        demo_port_curve.append(round(demo_port_curve[-1] + pv, 2))
+        er = str(tr.get("exit_reason") or "").upper()
+        if er == "SL" and pv > 0:
+            demo_exit_totals["RATCHET_BE"] += 1
+        elif er in ("TP", "TIME_STOP", "SL"):
+            demo_exit_totals[er] += 1
+        else:
+            demo_exit_totals["OTHER"] += 1
+        sy = str(tr.get("symbol") or "")
+        if sy:
+            dc = demo_coins.setdefault(sy, {"symbol": sy, "trades": 0, "wins": 0, "net_pnl_usd": 0.0})
+            dc["trades"] += 1
+            if pv > 0:
+                dc["wins"] += 1
+            dc["net_pnl_usd"] = round(dc["net_pnl_usd"] + pv, 2)
+    if len(demo_port_curve) > 60:
+        st_p = max(1, len(demo_port_curve) // 55)
+        demo_port_curve = [demo_port_curve[i] for i in range(0, len(demo_port_curve) - 1, st_p)] + [demo_port_curve[-1]]
+    demo_coins_sorted = sorted(demo_coins.values(), key=lambda x: x["net_pnl_usd"], reverse=True)
+    for dc in demo_coins_sorted:
+        dc["win_rate_pct"] = round((dc["wins"] / dc["trades"]) * 100.0, 1) if dc["trades"] > 0 else 0.0
+
     return {
+        "since_ms": cutoff_period_ms if cutoff_period_ms > 0 else None,
         "strategies": by_strategy,
+        "portfolio_curve": demo_port_curve,
+        "exit_breakdown": demo_exit_totals,
+        "coin_breakdown": demo_coins_sorted,
         "execution_traces": traces if trace_limit is None else traces[: max(0, int(trace_limit))],
         "filled_24h_by_strategy": filled_24h_by_strat,
         "ledger_errors": ledger_errors,

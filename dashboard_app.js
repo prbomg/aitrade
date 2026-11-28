@@ -20,11 +20,15 @@ window._prevPosCount = 0;
 window._confirmTimers = {};
 window._toastTimer = null;
 window._mainScrollY = 0;
+window._analyticsPeriod = "all";
+window._activeWorkspace = "ws-analytics";
+window._strategyCatalog = {};
+window._mlSampleCounts = {};
 window._knownStrategies = [
-  "T1_DONCHIAN_TSMOM", "B1_SQUEEZE_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3", "C2_MTF_COMBO_BREAKOUT",
-  "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
-  "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
-  "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "S1_TREND_RETEST"
+  "T1_DONCHIAN_TSMOM", "B1_SQUEEZE_BREAKOUT", "MR1_EXTREME_FLUSH", "S2_LIQUIDITY_SWEEP_RECLAIM",
+  "B6_EMA_PULLBACK_TREND", "B4_ORB_SESSION_BREAKOUT", "T2_RS_BTC_BREAKOUT", "B7_FUNDING_SQUEEZE_MOMENTUM",
+  "C3_ENSEMBLE_VOTE_2OF3", "C2_MTF_COMBO_BREAKOUT", "T3_KELTNER_TREND_4H", "B5_OI_TREND_EXPANSION",
+  "S1_TREND_RETEST", "B2_DONCHIAN_INTRADAY"
 ];
 
 function fmtPrice(v) {
@@ -133,7 +137,7 @@ async function apiPost(path, data) {
   }
 }
 
-// Аккордеон для выдвижных панелей (открытие одной закрывает остальные + скролл к панели)
+// Аккордеон для выдвижных панелей
 function toggleDrawer(targetId) {
   const ids = ["drawer-env", "drawer-manual", "drawer-settings", "drawer-logs"];
   const target = document.getElementById(targetId);
@@ -155,21 +159,21 @@ document.getElementById("btn-close-env").addEventListener("click", function(){ d
 document.getElementById("btn-switch-mainnet").disabled = true;
 document.getElementById("btn-switch-mainnet").textContent = "Mainnet отключён до валидации";
 document.getElementById("btn-save-env-keys").addEventListener("click", async function(){
- const accEl = document.getElementById("env-key-account");
- const accVal = accEl ? accEl.value : "shared";
- const targetMode = document.getElementById("env-key-target").value;
- const apiKey = document.getElementById("env-api-key").value.trim();
- const apiSecret = document.getElementById("env-api-secret").value.trim();
- if (!apiKey && !apiSecret) { showToast("Введите API Key или API Secret", true); return; }
- const isSub = accVal === "booster" || accVal === "autotrade";
- const payload = isSub
-  ? {action:"save_subaccount_keys",account:accVal,target_mode:targetMode,api_key:apiKey,api_secret:apiSecret}
-  : {action:"save_keys",target_mode:targetMode,api_key:apiKey,api_secret:apiSecret};
- const r = await apiPost("/api/env_control", payload);
- document.getElementById("env-api-secret").value="";document.getElementById("env-api-key").value="";
- const okMsg = isSub ? ("Ключи субаккаунта " + accVal.toUpperCase() + " сохранены") : "Ключи сохранены";
- showToast(r.ok ? (okMsg + (r.masked_key ? (" (" + r.masked_key + ")") : "")) : r.retMsg,!r.ok);
- refreshState(true);
+  const accEl = document.getElementById("env-key-account");
+  const accVal = accEl ? accEl.value : "shared";
+  const targetMode = document.getElementById("env-key-target").value;
+  const apiKey = document.getElementById("env-api-key").value.trim();
+  const apiSecret = document.getElementById("env-api-secret").value.trim();
+  if (!apiKey && !apiSecret) { showToast("Введите API Key или API Secret", true); return; }
+  const isSub = accVal === "booster" || accVal === "autotrade";
+  const payload = isSub
+    ? {action:"save_subaccount_keys",account:accVal,target_mode:targetMode,api_key:apiKey,api_secret:apiSecret}
+    : {action:"save_keys",target_mode:targetMode,api_key:apiKey,api_secret:apiSecret};
+  const r = await apiPost("/api/env_control", payload);
+  document.getElementById("env-api-secret").value="";document.getElementById("env-api-key").value="";
+  const okMsg = isSub ? ("Ключи субаккаунта " + accVal.toUpperCase() + " сохранены") : "Ключи сохранены";
+  showToast(r.ok ? (okMsg + (r.masked_key ? (" (" + r.masked_key + ")") : "")) : r.retMsg,!r.ok);
+  refreshState(true);
 });
 document.getElementById("btn-run-checklist").addEventListener("click", async function(){const accEl=document.getElementById("env-key-account");const r=await apiPost("/api/env_control",{action:"run_checklist",target_mode:document.getElementById("env-key-target").value,account:accEl?accEl.value:"shared"});showToast(r.retMsg || "Проверка завершена",!r.ok);refreshState(true);});
 document.getElementById("btn-switch-demo").addEventListener("click", async function(){const r=await apiPost("/api/env_control",{action:"switch_mode",target_mode:"demo"});showToast(r.retMsg || "Demo",!r.ok);refreshState();});
@@ -183,6 +187,11 @@ document.getElementById("btn-close-drawer").addEventListener("click", function()
 document.getElementById("btn-toggle-logs").addEventListener("click", function() { toggleDrawer("drawer-logs"); });
 const btnCloseLogs = document.getElementById("btn-close-logs");
 if (btnCloseLogs) btnCloseLogs.addEventListener("click", function() { document.getElementById("drawer-logs").classList.remove("open"); });
+
+const btnOpenSgFromCfg = document.getElementById("btn-open-sg-from-cfg");
+if (btnOpenSgFromCfg) btnOpenSgFromCfg.addEventListener("click", function() { toggleDrawer("drawer-settings"); });
+const btnOpenEnvFromCfg = document.getElementById("btn-open-env-from-cfg");
+if (btnOpenEnvFromCfg) btnOpenEnvFromCfg.addEventListener("click", function() { toggleDrawer("drawer-env"); });
 
 document.getElementById("btn-sound-toggle").addEventListener("click", function() {
   if (window._soundEnabled && !window._audioUnlocked) {
@@ -217,7 +226,7 @@ function renderLogs() {
   const flt = window._logFilter || "ALL";
   const filtered = (window._allLogs || []).filter(function(line) {
     if (flt === "TRADE") return line.indexOf("Открыт") !== -1 || line.indexOf("Вход") !== -1 || line.indexOf("Booster") !== -1 || line.indexOf("Закрыт") !== -1;
-    if (flt === "GUARD") return line.indexOf("Smart Guard") !== -1 || line.indexOf("Безубыток") !== -1 || line.indexOf("TP1") !== -1 || line.indexOf("Trailing") !== -1;
+    if (flt === "GUARD") return line.indexOf("Smart Guard") !== -1 || line.indexOf("Безубыток") !== -1 || line.indexOf("Ratchet") !== -1 || line.indexOf("TP1") !== -1 || line.indexOf("Trailing") !== -1;
     if (flt === "ALERT") return line.indexOf("🛑") !== -1 || line.indexOf("🚨") !== -1 || line.indexOf("ВКЛЮЧЕН") !== -1 || line.indexOf("ВЫКЛЮЧЕН") !== -1 || line.indexOf("Ошибка") !== -1;
     return true;
   });
@@ -230,46 +239,51 @@ function renderLogs() {
   }
 }
 
-// Живой калькулятор риска в $ для ручного ордера + блокировка поля Limit при Market
 function updateManualCalculator() {
-  const sym = document.getElementById("manual-symbol").value || "BTCUSDT";
-  const mType = document.getElementById("manual-type").value;
+  const symEl = document.getElementById("manual-symbol");
+  const typeEl = document.getElementById("manual-type");
+  if (!symEl || !typeEl) return;
+  const sym = symEl.value || "BTCUSDT";
+  const mType = typeEl.value;
   const limEl = document.getElementById("manual-limit-price");
-  if (limEl) {
-    const isLim = mType === "Limit";
-    limEl.disabled = !isLim;
-    limEl.placeholder = isLim ? "Укажите цену" : "Только для Limit";
-  }
-  const qty = Number(document.getElementById("manual-qty").value || 0.02);
-  const tpPct = Number(document.getElementById("manual-tp-pct").value || 1.6) / 100.0;
-  const slPct = Number(document.getElementById("manual-sl-pct").value || 0.8) / 100.0;
-  const lev = Math.max(1, Number(document.getElementById("cfg-leverage").value || 3));
+  if (limEl) limEl.disabled = mType !== "Limit";
+  const qty = Number((document.getElementById("manual-qty") || {}).value || 0.02);
+  const tpPct = Number((document.getElementById("manual-tp-pct") || {}).value || 1.6) / 100.0;
+  const slPct = Number((document.getElementById("manual-sl-pct") || {}).value || 0.8) / 100.0;
+  const lev = Math.max(1, Number((document.getElementById("cfg-leverage") || {}).value || 3));
   const px = mType === "Limit" ? Number(limEl ? limEl.value : 0) : Number(window._priceMap[sym] || 0);
-  document.getElementById("calc-px").textContent = px > 0 ? ("$" + fmtPrice(px)) : "ожидание...";
-  const rawNotional = px * qty;
-  const effNotional = px > 0 ? rawNotional : 0;
-  const margin = effNotional / lev;
-  const riskUsd = effNotional * (slPct + 0.0054);
-  const rewardUsd = effNotional * tpPct;
-  document.getElementById("calc-notional").textContent = "$" + effNotional.toFixed(2) + (rawNotional < 24 && px > 0 ? " (ниже минимума $24)" : "");
-  document.getElementById("calc-margin").textContent = "$" + margin.toFixed(2) + " (" + lev + "x)";
-  document.getElementById("calc-risk").textContent = "-$" + riskUsd.toFixed(2);
-  document.getElementById("calc-reward").textContent = "+$" + rewardUsd.toFixed(2);
+  const pxEl = document.getElementById("calc-px");
+  if (pxEl) pxEl.textContent = px > 0 ? ("$" + fmtPrice(px)) : "—";
+  const effNotional = px > 0 ? px * qty : 0;
+  const nEl = document.getElementById("calc-notional");
+  if (nEl) nEl.textContent = "$" + effNotional.toFixed(2);
+  const mEl = document.getElementById("calc-margin");
+  if (mEl) mEl.textContent = "$" + (effNotional / lev).toFixed(2);
+  const rkEl = document.getElementById("calc-risk");
+  if (rkEl) rkEl.textContent = "-$" + (effNotional * (slPct + 0.0054)).toFixed(2);
+  const rwEl = document.getElementById("calc-reward");
+  if (rwEl) rwEl.textContent = "+$" + (effNotional * tpPct).toFixed(2);
 }
 
-["manual-symbol", "manual-type", "manual-limit-price", "manual-qty", "manual-tp-pct", "manual-sl-pct", "cfg-leverage"].forEach(function(id) {
-  const el = document.getElementById(id);
-  if (el) el.addEventListener("input", updateManualCalculator);
-  if (el) el.addEventListener("change", updateManualCalculator);
-});
-
-// Переключение вкладок
+// Переключение между 4 горизонтальными рабочими пространствами
 function activateTab(tabId) {
+  const aliases = {
+    "tab-signals": "ws-analytics",
+    "tab-ml": "ws-analytics",
+    "tab-positions": "ws-execution",
+    "tab-booster": "ws-execution",
+    "tab-history": "ws-execution",
+    "tab-screener": "ws-market",
+    "tab-ws": "ws-market",
+    "tab-xnews": "ws-market"
+  };
+  const resolved = aliases[tabId] || tabId || "ws-analytics";
+  window._activeWorkspace = resolved;
   document.querySelectorAll(".tab-content").forEach(function(el) { el.classList.remove("active"); });
   document.querySelectorAll(".tab-btn").forEach(function(el) { el.classList.remove("active"); });
-  const target = document.getElementById(tabId);
+  const target = document.getElementById(resolved);
   if (target) target.classList.add("active");
-  const btn = document.querySelector(".tab-btn[data-tab=\"" + tabId + "\"]");
+  const btn = document.querySelector(".tab-btn[data-tab=\"" + resolved + "\"]");
   if (btn) btn.classList.add("active");
 }
 
@@ -283,13 +297,68 @@ document.getElementById("tabs-bar").addEventListener("click", function(e) {
 const btnOpenPosTab = document.getElementById("btn-open-pos-tab");
 if (btnOpenPosTab) {
   btnOpenPosTab.addEventListener("click", function() {
-    activateTab("tab-positions");
-    const tEl = document.getElementById("tabs-bar");
-    if (tEl) tEl.scrollIntoView({behavior: "smooth", block: "start"});
+    activateTab("ws-execution");
+    const pEl = document.getElementById("positions-tbody");
+    if (pEl) pEl.scrollIntoView({behavior: "smooth", block: "center"});
   });
 }
 
-// Управление стратегиями
+// Переключатель среза периода аналитики (За всё время / С релиза / 7д / 24ч / С метки)
+function setAnalyticsPeriod(periodKey) {
+  const norm = periodKey || "all";
+  window._analyticsPeriod = norm;
+  document.querySelectorAll("#period-filter-bar .period-chip").forEach(function(c) {
+    c.classList.toggle("active", c.getAttribute("data-period") === norm);
+  });
+  const sdPSel = document.getElementById("sd-period-select");
+  if (sdPSel && sdPSel.value !== norm) sdPSel.value = norm;
+  refreshState(true);
+  if (window._activeStrategyDetail) fetchStrategyDetail(window._activeStrategyDetail);
+}
+
+const pFilterBar = document.getElementById("period-filter-bar");
+if (pFilterBar) {
+  pFilterBar.addEventListener("click", function(e) {
+    const chip = e.target.closest(".period-chip");
+    if (!chip) return;
+    const p = chip.getAttribute("data-period") || "all";
+    setAnalyticsPeriod(p);
+  });
+}
+const sdPeriodSel = document.getElementById("sd-period-select");
+if (sdPeriodSel) {
+  sdPeriodSel.addEventListener("change", function() {
+    setAnalyticsPeriod(this.value || "all");
+  });
+}
+const btnSetCp = document.getElementById("btn-set-checkpoint");
+if (btnSetCp) {
+  btnSetCp.addEventListener("click", async function() {
+    const r = await apiPost("/api/strategy_control", {mode: "set_checkpoint"});
+    showToast("📍 " + (r.retMsg || "Контрольная метка аналитики установлена"));
+    setAnalyticsPeriod("checkpoint");
+  });
+}
+const btnClrCp = document.getElementById("btn-clear-checkpoint");
+if (btnClrCp) {
+  btnClrCp.addEventListener("click", async function() {
+    await apiPost("/api/strategy_control", {mode: "clear_checkpoint"});
+    showToast("📍 Контрольная метка сброшена");
+    setAnalyticsPeriod("all");
+  });
+}
+
+// Переключатель режима Demo Lab прямо из UI
+const btnTogDemoLab = document.getElementById("btn-toggle-demo-lab");
+if (btnTogDemoLab) {
+  btnTogDemoLab.addEventListener("click", async function() {
+    const r = await apiPost("/api/strategy_control", {mode: "toggle_demo_lab"});
+    showToast("🧪 " + (r.retMsg || "Режим Demo Lab переключён"));
+    await refreshState(true);
+  });
+}
+
+// Управление автопилотами
 async function sendStrategyControl(mode) {
   const iv = Number(document.getElementById("autopilot-interval").value || 300);
   const cMaxPos = Number(document.getElementById("core-max-pos").value || 4);
@@ -300,7 +369,7 @@ async function sendStrategyControl(mode) {
     core_max_positions: cMaxPos,
     core_min_prob_pct: cMinProb
   });
-  await refreshState();
+  await refreshState(true);
   return res;
 }
 
@@ -373,7 +442,7 @@ document.getElementById("btn-reset-booster").addEventListener("click", function(
   const btn = this;
   requireDoubleTap(btn, "rst_booster", "⚠️ Сбросить на $1,000 + снять все лимиты? (Нажмите ещё раз)", async function() {
     await apiPost("/api/booster_config", {reset: true, start_equity: 1000.0, target_equity: 10000.0});
-    await refreshState();
+    await refreshState(true);
     showToast("🚀 Разгон перезапущен с $1,000.00! Все стоп-краны и кулдауны очищены.");
   });
 });
@@ -382,7 +451,7 @@ const btnUnlockLim = document.getElementById("btn-unlock-limits");
 if (btnUnlockLim) {
   btnUnlockLim.addEventListener("click", async function() {
     await apiPost("/api/booster_config", {unlock_limits: true});
-    await refreshState();
+    await refreshState(true);
     showToast("🔓 Дневной стоп-кран и 60м кулдауны сняты!");
   });
 }
@@ -392,7 +461,7 @@ if (btnTrainMode) {
   btnTrainMode.addEventListener("click", async function() {
     const nextState = !window._boosterTrainingMode;
     await apiPost("/api/booster_config", {training_mode: nextState});
-    await refreshState();
+    await refreshState(true);
     showToast(nextState ? "🧪 Режим обучения ВКЛЮЧЕН (торговля 24/7 без стоп-крана дня)" : "🛡 Включён стандартный защитный режим");
   });
 }
@@ -402,7 +471,7 @@ if (btnRefXnews) {
   btnRefXnews.addEventListener("click", async function() {
     showToast("🐦 Обновление ленты X (Twitter) и новостей...");
     await apiPost("/api/x_news", {});
-    await refreshState();
+    await refreshState(true);
     showToast("✅ Радар X/News обновлён");
   });
 }
@@ -411,7 +480,7 @@ if (btnTogXnews) {
   btnTogXnews.addEventListener("click", async function() {
     const nextEn = !(window._xNewsEnabled !== false);
     await apiPost("/api/x_news", {enabled: nextEn});
-    await refreshState();
+    await refreshState(true);
     showToast(nextEn ? "🐦 Фильтр X/News ВКЛЮЧЕН" : "⏸ Фильтр X/News ВЫКЛЮЧЕН");
   });
 }
@@ -420,7 +489,7 @@ if (btnRunMlCal) {
   btnRunMlCal.addEventListener("click", async function() {
     showToast("🧠 Пересчёт весов стратегий по Closed PnL...");
     await apiPost("/api/ml_calibrate", {});
-    await refreshState();
+    await refreshState(true);
     showToast("✅ Калибровка ML завершена");
   });
 }
@@ -429,7 +498,7 @@ if (btnTogMlCal) {
   btnTogMlCal.addEventListener("click", async function() {
     const nextEn = !(window._mlCalEnabled !== false);
     await apiPost("/api/ml_calibrate", {enabled: nextEn});
-    await refreshState();
+    await refreshState(true);
     showToast(nextEn ? "🧠 Автокалибровка ML ВКЛЮЧЕНА" : "⏸ Автокалибровка ML ВЫКЛЮЧЕНА");
   });
 }
@@ -441,7 +510,7 @@ function bindCloseAllBtn(btnId, key) {
     requireDoubleTap(el, key, "⚠️ Подтвердите закрытие ВСЕХ позиций!", async function() {
       showToast("🚨 Закрываем все позиции по рынку...");
       await apiPost("/api/close_all_positions", {});
-      await refreshState();
+      await refreshState(true);
       showToast("✅ Все открытые позиции закрыты.");
     });
   });
@@ -453,7 +522,7 @@ document.getElementById("btn-cancel-all").addEventListener("click", function() {
   const btn = this;
   requireDoubleTap(btn, "cnl_all", "⚠️ Отменить все ордера? (Нажмите ещё раз)", async function() {
     await apiPost("/api/cancel_all_orders", {});
-    await refreshState();
+    await refreshState(true);
     showToast("Запрос отмены отправлен. Проверьте список активных заявок.");
   });
 });
@@ -466,21 +535,21 @@ document.getElementById("autopilot-interval").addEventListener("change", async f
 document.getElementById("btn-once-booster").addEventListener("click", async function() {
   showToast("🚀 Скан торговых пар + разовый вход Разгона...");
   await apiPost("/api/scan", {trade_booster: true, trade_core: false});
-  await refreshState();
+  await refreshState(true);
   showToast("Скан принят в очередь. Ожидайте результат выполнения.");
 });
 
 document.getElementById("btn-once-core").addEventListener("click", async function() {
   showToast("🎯 Скан торговых пар + разовый вход Core...");
   await apiPost("/api/scan", {trade_booster: false, trade_core: true});
-  await refreshState();
+  await refreshState(true);
   showToast("Скан принят в очередь. Ожидайте результат выполнения.");
 });
 
 document.getElementById("btn-scan-only").addEventListener("click", async function() {
   showToast("🔍 Обновляем скан торговых пар и OI Squeeze...");
   await apiPost("/api/scan", {trade_booster: false, trade_core: false});
-  await refreshState();
+  await refreshState(true);
   showToast("Скан поставлен в очередь. Таблицы обновятся после выполнения.");
 });
 
@@ -489,22 +558,6 @@ document.getElementById("btn-refresh").addEventListener("click", function() {
   if (window._activeStrategyDetail) fetchStrategyDetail(window._activeStrategyDetail);
   showToast("🔄 Данные обновлены");
 });
-
-document.getElementById("btn-manual-buy").addEventListener("click", function() { submitManual("Buy"); });
-document.getElementById("btn-manual-sell").addEventListener("click", function() { submitManual("Sell"); });
-
-async function submitManual(side) {
-  const symbol = document.getElementById("manual-symbol").value || "BTCUSDT";
-  const order_type = document.getElementById("manual-type").value;
-  const qty = Number(document.getElementById("manual-qty").value || 0.02);
-  const tp_pct = Number(document.getElementById("manual-tp-pct").value || 1.6) / 100.0;
-  const sl_pct = Number(document.getElementById("manual-sl-pct").value || 0.8) / 100.0;
-  const leverage = Number(document.getElementById("cfg-leverage").value || 3);
-  showToast("Отправка ордера " + symbol + " (" + side + ")...");
-  const res = await apiPost("/api/place_manual", {symbol: symbol, side: side, order_type: order_type, qty: qty, price: order_type === "Limit" ? Number(document.getElementById("manual-limit-price").value) : 0, tp_pct: tp_pct, sl_pct: sl_pct, leverage: leverage});
-  await refreshState(true);
-  showToast(res.retMsg || "Заявка отправлена. Проверьте исполнение и защитные ордера.", !res.ok);
-}
 
 document.getElementById("btn-save-sg").addEventListener("click", async function() {
   await apiPost("/api/smart_guard", {
@@ -522,20 +575,14 @@ document.getElementById("btn-save-sg").addEventListener("click", async function(
     time_stop_minutes: Number(document.getElementById("ts-minutes").value || 45),
     limit_chaser_enabled: document.getElementById("lc-mode").value !== "off",
     limit_chaser_strict: document.getElementById("lc-mode").value === "strict",
-    sound_alerts_enabled: window._soundEnabled,
-    manual_prefs: {
-      symbol: document.getElementById("manual-symbol").value || "BTCUSDT",
-      order_type: document.getElementById("manual-type").value || "Market",
-      qty: Number(document.getElementById("manual-qty").value || 0.02),
-      tp_pct: Number(document.getElementById("manual-tp-pct").value || 1.6),
-      sl_pct: Number(document.getElementById("manual-sl-pct").value || 0.8)
-    }
+    sound_alerts_enabled: window._soundEnabled
   });
   window._prefsHydrated = false;
   await refreshState(true);
-  showToast("💾 Все параметры сохранены на сервер!");
+  showToast("💾 Параметры защиты сохранены на сервер!");
 });
 
+// Обработчик действий только для сопровождения УЖЕ ОТКРЫТЫХ позиций и отмены ордеров (без ручного открытия Лонг/Шорт)
 document.body.addEventListener("click", async function(e) {
   const btn = e.target.closest("button[data-action]");
   if (!btn || btn.disabled) return;
@@ -565,21 +612,14 @@ document.body.addEventListener("click", async function(e) {
     res = await apiPost("/api/close_position", {symbol: sym, side: side, size: size, position_idx: idx, account: acc});
   } else if (act === "cancel_ord") {
     res = await apiPost("/api/cancel_order", {symbol: sym, order_id: oid, account: acc});
-  } else if (act === "exec_sig") {
-    res = await apiPost("/api/place_order", {symbol: sym, side: side, order_type: "Market", qty: Number(size), price: avg, take_profit: tp, stop_loss: sl, leverage: 3});
-  } else if (act === "booster_exec") {
-    res = await apiPost("/api/booster_trade", {symbol: sym, side: side, entry_price: avg, take_profit: tp, stop_loss: sl});
-  } else if (act === "ws_quick") {
-    const liveAvg = Number(window._priceMap[sym] || avg || 0);
-    const qTp = side === "Buy" ? +(liveAvg * 1.016).toPrecision(5) : +(liveAvg * 0.984).toPrecision(5);
-    const qSl = side === "Buy" ? +(liveAvg * 0.992).toPrecision(5) : +(liveAvg * 1.008).toPrecision(5);
-    res = await apiPost("/api/booster_trade", {symbol: sym, side: side, entry_price: liveAvg, take_profit: qTp, stop_loss: qSl});
+  } else {
+    return;
   }
   await refreshState(true);
   showToast(res.ok ? ((res.status === "PENDING" ? "⏳ Ожидается подтверждение: " : "✅ Выполнено: ") + sym + (res.retMsg ? " — " + res.retMsg : "")) : ("⚠️ " + (res.retMsg || "Отказ Bybit")), !res.ok);
 });
 
-// Отрисовка SVG-графика кривой капитала разгона ($1k -> $10k) с синхронизацией Live Equity
+// Отрисовка SVG-графика кривой капитала разгона ($1k -> $10k)
 function renderEquitySvg(curvePoints, floorUsd, hwmUsd, liveEq) {
   const svg = document.getElementById("booster-svg-chart");
   if (!svg) return;
@@ -598,31 +638,85 @@ function renderEquitySvg(curvePoints, floorUsd, hwmUsd, liveEq) {
   const polyPts = basePts.map(function(v, idx) { return Math.round(10 + idx * stepX) + "," + toY(v); }).join(" ");
   const floorY = toY(floorUsd || 920);
   const hwmY = toY(hwmUsd || 1000);
-  document.getElementById("chart-min-max-lbl").textContent = "Дно: $" + Number(floorUsd || 920).toFixed(0) + " | Реализ.: $" + realizedLast.toFixed(2) + " | Live: $" + liveVal.toFixed(2);
+  const lblEl = document.getElementById("chart-min-max-lbl");
+  if (lblEl) lblEl.textContent = "Дно: $" + Number(floorUsd || 920).toFixed(0) + " | Реализ.: $" + realizedLast.toFixed(2) + " | Live: $" + liveVal.toFixed(2);
   svg.innerHTML =
     "<line x1=10 y1=" + floorY + " x2=410 y2=" + floorY + " stroke=#ef4444 stroke-dasharray=4,4 stroke-width=1.2 vector-effect=non-scaling-stroke />" +
     "<line x1=10 y1=" + hwmY + " x2=410 y2=" + hwmY + " stroke=#10b981 stroke-dasharray=3,3 stroke-width=1 vector-effect=non-scaling-stroke />" +
     "<polyline fill=none stroke=#38bdf8 stroke-width=2.2 vector-effect=non-scaling-stroke points=\"" + polyPts + "\" />";
 }
 
+// Миниатюрный SVG Sparkline для строки стратегии в матрице
+function renderMiniSparklineSvg(points) {
+  const pts = (points && points.length >= 2) ? points : [1000, 1000];
+  const minV = Math.min.apply(null, pts.concat([1000]));
+  const maxV = Math.max.apply(null, pts.concat([1000]));
+  const span = Math.max(0.5, maxV - minV);
+  const W = 86, H = 24;
+  const toY = function(v) { return Math.round(H - 3 - ((v - minV) / span) * (H - 6)); };
+  const stepX = (W - 6) / Math.max(1, pts.length - 1);
+  const poly = pts.map(function(v, i) { return Math.round(3 + i * stepX) + "," + toY(v); }).join(" ");
+  const baseY = toY(1000);
+  const lastV = Number(pts[pts.length - 1] || 1000);
+  const clr = lastV > 1000.01 ? "#34d399" : (lastV < 999.99 ? "#f87171" : "#64748b");
+  return "<svg width=\"86\" height=\"24\" viewBox=\"0 0 86 24\" style=\"vertical-align:middle\">" +
+    "<line x1=\"2\" y1=\"" + baseY + "\" x2=\"84\" y2=\"" + baseY + "\" stroke=\"#334155\" stroke-dasharray=\"2,2\" stroke-width=\"1\" />" +
+    "<polyline fill=\"none\" stroke=\"" + clr + "\" stroke-width=\"1.8\" points=\"" + poly + "\" /></svg>";
+}
+
+// Сравнительный SVG-график портфеля: Real Demo vs Shadow Aggregate
+function renderPortfolioCompareSvg(demoCurve, shadowCurve) {
+  const svg = document.getElementById("portfolio-compare-svg");
+  const lbl = document.getElementById("portfolio-compare-lbl");
+  if (!svg) return;
+  const dPts = (demoCurve && demoCurve.length >= 2) ? demoCurve : [1000, 1000];
+  const sPts = (shadowCurve && shadowCurve.length >= 2) ? shadowCurve : [1000, 1000];
+  const allVals = dPts.concat(sPts, [1000]);
+  const minV = Math.min.apply(null, allVals) * 0.995;
+  const maxV = Math.max.apply(null, allVals) * 1.005;
+  const span = Math.max(1, maxV - minV);
+  const W = 540, H = 155;
+  const toY = function(v) { return Math.round(H - 16 - ((v - minV) / span) * (H - 32)); };
+  const buildPoly = function(arr) {
+    const step = (W - 24) / Math.max(1, arr.length - 1);
+    return arr.map(function(v, i) { return Math.round(12 + i * step) + "," + toY(v); }).join(" ");
+  };
+  const baseY = toY(1000);
+  const dLast = Number(dPts[dPts.length - 1] || 1000) - 1000;
+  const sLast = Number(sPts[sPts.length - 1] || 1000) - 1000;
+  if (lbl) {
+    lbl.textContent = "Demo Net: " + (dLast >= 0 ? "+$" : "-$") + Math.abs(dLast).toFixed(2) +
+      " · Shadow Net: " + (sLast >= 0 ? "+$" : "-$") + Math.abs(sLast).toFixed(2);
+  }
+  svg.innerHTML =
+    "<line x1=\"12\" y1=\"" + baseY + "\" x2=\"528\" y2=\"" + baseY + "\" stroke=\"#475569\" stroke-dasharray=\"4,4\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\" />" +
+    "<polyline fill=\"none\" stroke=\"#a78bfa\" stroke-width=\"2\" opacity=\"0.88\" vector-effect=\"non-scaling-stroke\" points=\"" + buildPoly(sPts) + "\" />" +
+    "<polyline fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"2.6\" vector-effect=\"non-scaling-stroke\" points=\"" + buildPoly(dPts) + "\" />" +
+    "<text x=\"14\" y=\"14\" fill=\"#94a3b8\" font-size=\"10.5\">$" + maxV.toFixed(0) + "</text>" +
+    "<text x=\"14\" y=\"" + (H - 5) + "\" fill=\"#94a3b8\" font-size=\"10.5\">$" + minV.toFixed(0) + "</text>";
+}
+
 function buildPositionsRows(posList) {
-  const pureKeys = ["S1_TREND_RETEST", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3"];
+  const sysKeys = ["S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3"];
+  const swingKeys = ["T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3"];
   return posList.map(function(p) {
     const u = Number(p.unrealisedPnl || 0);
     const pIdx = Number(p.positionIdx || 0);
     const srcTag = p.source_tag || "🎯 Системный";
     const rawStrat = String(p.strategy_id || "");
     const cleanStrat = rawStrat.indexOf(":") !== -1 ? rawStrat.split(":")[1] : rawStrat;
-    const isPure = pureKeys.some(function(k) { return rawStrat.indexOf(k) !== -1; });
+    const isSys = sysKeys.some(function(k) { return rawStrat.indexOf(k) !== -1; });
+    const isSwing = swingKeys.some(function(k) { return rawStrat.indexOf(k) !== -1; });
     const srcCls = srcTag.indexOf("Booster") !== -1 ? "badge-purple" : (srcTag.indexOf("Ручной") !== -1 ? "badge-amber" : "badge-blue");
     const stratSub = (cleanStrat && cleanStrat !== "UNATTRIBUTED" && cleanStrat !== "MANUAL") ? ("<div style=font-size:10.5px;margin-top:2px>" + stratLinkHtml(cleanStrat) + "</div>") : "";
-    const tp1B = isPure ? "<span class=\"badge badge-blue\">Pure SL/TP</span>" : (p.tp1_order_price ? ("<span class=\"badge badge-green\">" + p.tp1_order_qty + " @ " + fmtPrice(p.tp1_order_price) + "</span>") : "<span class=\"badge badge-amber\">Ожидает</span>");
-    const stB = (p.is_breakeven ? "<span class=\"badge badge-green\">🛡 БУ</span> " : "") + (p.has_trailing ? ("<span class=\"badge badge-blue\">📈 Trail " + p.trailingStop + "</span>") : "<span class=\"badge badge-amber\">Активна</span>");
+    const ratchetLbl = isSwing ? "🛡 Ratchet +2.0R" : "🛡 Ratchet +1.45R";
+    const tp1B = isSys ? ("<span class=\"badge badge-blue\">" + ratchetLbl + "</span>") : (p.tp1_order_price ? ("<span class=\"badge badge-green\">" + p.tp1_order_qty + " @ " + fmtPrice(p.tp1_order_price) + "</span>") : "<span class=\"badge badge-amber\">Внешняя</span>");
+    const stB = (p.is_breakeven ? "<span class=\"badge badge-green\">🛡 БУ+</span> " : "") + (p.has_trailing ? ("<span class=\"badge badge-blue\">📈 Trail " + p.trailingStop + "</span>") : "<span class=\"badge badge-amber\">Под защитой SL</span>");
     const tsLim = (window._rgCfg && window._rgCfg.time_stop_minutes) ? window._rgCfg.time_stop_minutes : 45;
     const ageNum = Number(p.age_min || 0);
     const ageFmt = ageNum >= 60 ? (Math.floor(ageNum / 60) + "ч " + Math.round(ageNum % 60) + "м") : (ageNum.toFixed(0) + "м");
     const secLbl = p.sector ? (" <span style=color:var(--muted);font-size:10px>[" + escapeHtml(p.sector) + "]</span>") : "";
-    const timerBadge = p.is_breakeven ? ("<span class=\"badge badge-green\">" + ageFmt + " (в БУ)</span>") : (isPure ? ("<span class=\"badge badge-blue\">⏱ " + ageFmt + "</span>") : ("<span class=\"badge badge-blue\">⏱ " + ageNum.toFixed(0) + " / " + tsLim + "м</span>"));
+    const timerBadge = p.is_breakeven ? ("<span class=\"badge badge-green\">" + ageFmt + " (в БУ)</span>") : (isSys ? ("<span class=\"badge badge-blue\">⏱ " + ageFmt + "</span>") : ("<span class=\"badge badge-blue\">⏱ " + ageNum.toFixed(0) + " / " + tsLim + "м</span>"));
     const sideLbl = p.side === "Buy" ? "LONG" : "SHORT";
     const eSym = escapeHtml(p.symbol);
     const eSide = escapeHtml(p.side);
@@ -645,7 +739,8 @@ async function refreshState(force) {
   const controller = new AbortController();
   const timer = setTimeout(function(){controller.abort();}, 10000);
   try {
-    const r = await fetch(API_BASE + "/api/state", {signal:controller.signal, credentials:"same-origin"});
+    const pParam = (window._analyticsPeriod && window._analyticsPeriod !== "all") ? ("?period=" + encodeURIComponent(window._analyticsPeriod)) : "";
+    const r = await fetch(API_BASE + "/api/state" + pParam, {signal:controller.signal, credentials:"same-origin"});
     if (r.status === 401) { redirectToLogin(); return; }
     if (!r.ok) throw new Error("HTTP " + r.status);
     const st = await r.json();
@@ -670,7 +765,7 @@ function stratLinkHtml(stratId, label) {
   const sid = String(stratId || "").trim();
   const txt = label != null ? String(label) : sid;
   if (!sid || sid === "UNATTRIBUTED" || sid === "LEGACY" || sid === "MANUAL") return escapeHtml(txt);
-  return "<button type=\"button\" class=\"strat-link\" data-strategy-detail=\"" + escapeHtml(sid) + "\" title=\"Открыть полную статистику стратегии " + escapeHtml(sid) + "\">" + escapeHtml(txt) + "</button>";
+  return "<button type=\"button\" class=\"strat-link\" data-strategy-detail=\"" + escapeHtml(sid) + "\" title=\"Открыть полный паспорт и статистику стратегии " + escapeHtml(sid) + "\">" + escapeHtml(txt) + "</button>";
 }
 
 function syncStrategyDropdown(extraKeys) {
@@ -693,7 +788,184 @@ function syncStrategyDropdown(extraKeys) {
   }
 }
 
+// Автоматический генератор 4 карточек выводов по портфелю
+function renderAutoInsights(st, unifiedRows) {
+  const rows = unifiedRows || [];
+  const lsm = st.live_strategy_metrics || {};
+  const shLab = st.shadow_lab || {};
+  const mlc = st.ml_calibration || {};
+  const lc = st.limit_chaser || {};
+  const mlSamples = st.ml_sample_counts || {};
+  const bySamples = mlSamples.by_strategy || {};
+
+  // 1. Лидеры с подтверждённым перевесом
+  const leaders = rows.filter(function(r) {
+    if (r.dm_trades >= 4 && r.dm_pnl > 0 && (r.dm_pf == null || r.dm_pf >= 1.15)) return true;
+    if (r.dm_trades < 4 && r.sh_closed >= 8 && r.sh_pnl > 0 && (r.sh_pf == null || r.sh_pf >= 1.15)) return true;
+    return false;
+  }).sort(function(a, b) { return (b.dm_pnl + b.sh_pnl * 0.4) - (a.dm_pnl + a.sh_pnl * 0.4); });
+
+  const lTitle = document.getElementById("ins-leaders-title");
+  const lBody = document.getElementById("ins-leaders-body");
+  if (lTitle && lBody) {
+    if (leaders.length > 0) {
+      const sumDemo = leaders.reduce(function(acc, x) { return acc + x.dm_pnl; }, 0);
+      lTitle.textContent = leaders.length + " лидера дают " + (sumDemo >= 0 ? "+$" : "-$") + Math.abs(sumDemo).toFixed(2) + " в Demo";
+      lBody.innerHTML = leaders.slice(0, 3).map(function(x) {
+        const pfUsed = x.dm_trades >= 4 ? x.dm_pf : x.sh_pf;
+        const pnlUsed = x.dm_trades >= 4 ? x.dm_pnl : x.sh_pnl;
+        const srcTag = x.dm_trades >= 4 ? "Demo" : "Shadow";
+        return "• " + stratLinkHtml(x.strategy_id) + ": <b>" + (pnlUsed >= 0 ? "+$" : "-$") + Math.abs(pnlUsed).toFixed(0) + "</b> (" + srcTag + " PF " + (pfUsed == null ? "—" : Number(pfUsed).toFixed(2)) + ")";
+      }).join("<br>");
+    } else {
+      lTitle.textContent = "Идёт накопление сделок в срезе";
+      lBody.textContent = "Пока ни одна стратегия не набрала ≥4 сделок с PF ≥ 1.15 на выбранном периоде.";
+    }
+  }
+
+  // 2. Убыточные активные стратегии / кандидаты на паузу
+  const activeWeak = rows.filter(function(r) {
+    if (!r.is_active) return false;
+    if (r.dm_trades >= 6 && r.dm_pnl < -15 && (r.dm_pf != null && r.dm_pf < 0.85)) return true;
+    if (r.dm_trades < 4 && r.sh_closed >= 15 && r.sh_pnl < -35 && (r.sh_pf != null && r.sh_pf < 0.80)) return true;
+    return false;
+  }).sort(function(a, b) { return a.dm_pnl - b.dm_pnl; });
+
+  const wTitle = document.getElementById("ins-losers-title");
+  const wBody = document.getElementById("ins-losers-body");
+  if (wTitle && wBody) {
+    if (activeWeak.length > 0) {
+      wTitle.textContent = "Внимание: " + activeWeak.length + " активных страт. в просадке";
+      wBody.innerHTML = activeWeak.slice(0, 3).map(function(x) {
+        const metricTxt = x.dm_trades >= 6
+          ? ("Demo " + x.dm_pnl.toFixed(0) + "$, PF " + Number(x.dm_pf || 0).toFixed(2))
+          : ("Shadow " + x.sh_pnl.toFixed(0) + "$, PF " + Number(x.sh_pf || 0).toFixed(2));
+        return "• " + stratLinkHtml(x.strategy_id) + " (" + metricTxt + ") — рассмотрите «⏸ Пауза»";
+      }).join("<br>");
+    } else {
+      const pausedCnt = rows.filter(function(r) { return r.is_paused; }).length;
+      wTitle.textContent = "Активный портфель очищен от аутсайдеров";
+      wBody.textContent = "Среди включённых стратегий нет провалов с PF < 0.85." + (pausedCnt > 0 ? (" Остановлено вручную: " + pausedCnt + " страт.") : " Слабые архивные гипотезы изолированы.");
+    }
+  }
+
+  // 3. Выборка ML и лучшая сессия UTC
+  const sessTotals = {ASIA: {t: 0, w: 0, lbl: "Азия (00–08 UTC)"}, EUROPE: {t: 0, w: 0, lbl: "Европа (08–13 UTC)"}, US_OVERLAP: {t: 0, w: 0, lbl: "США (13–21 UTC)"}};
+  (mlc.strategy_list || []).forEach(function(sr) {
+    const sm = sr.sessions || {};
+    ["ASIA", "EUROPE", "US_OVERLAP"].forEach(function(sk) {
+      if (sm[sk]) {
+        sessTotals[sk].t += Number(sm[sk].trades || 0);
+        sessTotals[sk].w += Math.round(Number(sm[sk].trades || 0) * (Number(sm[sk].win_rate_pct || 0) / 100.0));
+      }
+    });
+  });
+  let bestSessTxt = "Сессионная статистика копится";
+  let bestWr = -1;
+  ["ASIA", "EUROPE", "US_OVERLAP"].forEach(function(sk) {
+    const stObj = sessTotals[sk];
+    if (stObj.t >= 3) {
+      const wr = (stObj.w / stObj.t) * 100.0;
+      if (wr > bestWr) {
+        bestWr = wr;
+        bestSessTxt = "Лучшее окно: " + stObj.lbl + " (WR " + wr.toFixed(0) + "%, " + stObj.t + " сд.)";
+      }
+    }
+  });
+  const mTitle = document.getElementById("ins-ml-title");
+  const mBody = document.getElementById("ins-ml-body");
+  if (mTitle && mBody) {
+    const totSmp = Number(mlSamples.total_samples || 0);
+    const mr1N = Number(bySamples.MR1_EXTREME_FLUSH || 0);
+    const s2N = Number(bySamples.S2_LIQUIDITY_SWEEP_RECLAIM || 0);
+    const calOn = mlc.enabled !== false;
+    mTitle.textContent = "База ML: " + totSmp + " сэмплов · Калибратор " + (calOn ? "ВКЛ" : "ВЫКЛ");
+    mBody.innerHTML = escapeHtml(bestSessTxt) + "<br>Новые v60: <b>MR1</b> (" + mr1N + "/20) · <b>S2</b> (" + s2N + "/20 сэмплов до полного ML).";
+  }
+
+  // 4. Качество исполнения и защита Asymmetric Ratchet
+  const dmExits = lsm.exit_breakdown || {};
+  const shExits = shLab.exit_breakdown || {};
+  const savedBe = Number(dmExits.RATCHET_BE || 0) + Number(shExits.RATCHET_BE || 0);
+  const slips = rows.filter(function(r) { return r.dm_slip != null && r.dm_trades > 0; });
+  let avgSlip = null;
+  if (slips.length > 0) {
+    const wSum = slips.reduce(function(a, x) { return a + Number(x.dm_slip) * x.dm_trades; }, 0);
+    const tSum = slips.reduce(function(a, x) { return a + x.dm_trades; }, 0);
+    if (tSum > 0) avgSlip = wSum / tSum;
+  }
+  const eTitle = document.getElementById("ins-exec-title");
+  const eBody = document.getElementById("ins-exec-body");
+  if (eTitle && eBody) {
+    const makerStr = lc.maker_rate_pct == null ? "0%" : (lc.maker_rate_pct + "%");
+    eTitle.textContent = "Слиппедж: " + (avgSlip == null ? "—" : (avgSlip.toFixed(1) + " bps")) + " · Maker: " + makerStr;
+    eBody.innerHTML = "Сделок защищено в плюс через <b>Ratchet BE (+0.2R)</b>: <b>" + savedBe + "</b>.<br>" +
+      (avgSlip != null && avgSlip <= 5 ? "Исполнение отличное: издержки входа минимальны." : "Активен R:R Drift Guard (≤0.30%) против погони за ушедшей ценой.");
+  }
+}
+
+// Портфельная аналитика: выходы + топ монет + сравнительная кривая
+function renderPortfolioAnalytics(st) {
+  const lsm = st.live_strategy_metrics || {};
+  const shLab = st.shadow_lab || {};
+  renderPortfolioCompareSvg(lsm.portfolio_curve, shLab.aggregate_curve);
+
+  const exBox = document.getElementById("portfolio-exits-box");
+  if (exBox) {
+    exBox.innerHTML = "<div style=\"display:flex;flex-direction:column;gap:8px\">" +
+      formatExitBarHtml("💰 Real Demo (новые стратегии)", lsm.exit_breakdown) +
+      formatExitBarHtml("🧪 Live Shadow (полигон)", shLab.exit_breakdown) +
+      "</div>";
+  }
+
+  const coinsBox = document.getElementById("portfolio-coins-box");
+  if (coinsBox) {
+    const dmCoins = lsm.coin_breakdown || [];
+    const shCoins = shLab.coin_breakdown || [];
+    const srcCoins = dmCoins.length >= 2 ? dmCoins : shCoins;
+    const srcLbl = dmCoins.length >= 2 ? "Real Demo" : "Live Shadow";
+    if (srcCoins.length === 0) {
+      coinsBox.innerHTML = "<span style=color:var(--muted);font-size:11.5px>Статистика по монетам появится после закрытия сделок в выбранном периоде.</span>";
+    } else {
+      const topBest = srcCoins.filter(function(c) { return c.net_pnl_usd > 0; }).slice(0, 4);
+      const topWorst = srcCoins.filter(function(c) { return c.net_pnl_usd < 0; }).slice(-4).reverse();
+      const fmtCoinChip = function(c, isGood) {
+        const sym = String(c.symbol || "").replace("USDT", "");
+        const cls = isGood ? "badge-green" : "badge-red";
+        return "<span class=\"badge " + cls + "\" style=\"margin-right:4px;margin-bottom:4px\">" +
+          escapeHtml(sym) + " " + (c.net_pnl_usd >= 0 ? "+$" : "-$") + Math.abs(Number(c.net_pnl_usd || 0)).toFixed(1) +
+          " (" + Number(c.win_rate_pct || 0).toFixed(0) + "% · " + c.trades + " сд.)</span>";
+      };
+      coinsBox.innerHTML =
+        "<div style=\"font-size:11px;color:var(--muted);margin-bottom:4px\">Разрез по монетам (<b>" + srcLbl + "</b>):</div>" +
+        "<div style=\"margin-bottom:4px\"><b style=\"font-size:11px;color:#34d399\">Лучшие:</b> " + (topBest.length ? topBest.map(function(c){return fmtCoinChip(c, true);}).join("") : "<span style=color:var(--muted);font-size:11px>нет</span>") + "</div>" +
+        "<div><b style=\"font-size:11px;color:#f87171\">Слабые:</b> " + (topWorst.length ? topWorst.map(function(c){return fmtCoinChip(c, false);}).join("") : "<span style=color:var(--muted);font-size:11px>нет</span>") + "</div>";
+    }
+  }
+}
+
 function renderState(st) {
+  window._strategyCatalog = st.strategy_catalog || window._strategyCatalog || {};
+  window._mlSampleCounts = st.ml_sample_counts || window._mlSampleCounts || {};
+
+  // Индикация среза периода аналитики
+  const aMeta = st.analytics_meta || {};
+  const cpMs = Number(aMeta.checkpoint_ms || 0);
+  const cpLbl = aMeta.checkpoint_label || "";
+  const clrCpBtn = document.getElementById("btn-clear-checkpoint");
+  if (clrCpBtn) clrCpBtn.style.display = cpMs > 0 ? "inline-block" : "none";
+  const cpChip = document.getElementById("chip-period-checkpoint");
+  if (cpChip) cpChip.textContent = cpMs > 0 ? ("📌 С метки (" + (cpLbl || "активна") + ")") : "📌 С моей метки";
+  const pLblEl = document.getElementById("period-active-lbl");
+  if (pLblEl) {
+    const pNow = aMeta.period || window._analyticsPeriod || "all";
+    if (pNow === "all" || !aMeta.since_ms) pLblEl.textContent = "Срез: вся накопленная база сделок";
+    else {
+      const dtSince = new Date(Number(aMeta.since_ms)).toLocaleString("ru-RU", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+      pLblEl.textContent = "Срез с " + dtSince + " (" + pNow.toUpperCase() + ")";
+    }
+  }
+
   document.getElementById("scan-time-label").textContent = "Скан: " + (st.last_scan_ts || "—");
   const envSt = st.env_status || {};
   const isMain = Boolean(envSt.is_mainnet);
@@ -736,6 +1008,7 @@ function renderState(st) {
         "<div style=\"color:var(--muted);font-size:10.5px\">" + escapeHtml(c.detail) + "</div></div>";
     }).join("");
   }
+
   const hasSnapshot = Boolean(st.account) && (st.health ? st.health.snapshot_age_sec != null : true);
   const acct = st.account || {};
   const posList = st.positions || [];
@@ -786,7 +1059,6 @@ function renderState(st) {
     }
   }
 
-  // Обновляем карту цен для живого калькулятора и скринера
   const ws = st.ws || {};
   (ws.metrics || []).forEach(function(m) {
     if (m.mid_price > 0) window._priceMap[m.symbol] = m.mid_price;
@@ -797,12 +1069,13 @@ function renderState(st) {
   });
   updateManualCalculator();
 
-  // Отрисовка Deposit Booster ($1k -> $10k) + SVG Curve
-  const task=st.manual_task || {};
-  if (task.id && window._taskShown !== task.id && (task.status === 'completed' || task.status === 'failed')) {
-    window._taskShown=task.id;
-    showToast(task.status==='failed' ? 'Ошибка сканирования: '+task.error : 'Сканирование завершено. Результаты обновлены.', task.status==='failed');
+  const task = st.manual_task || {};
+  if (task.id && window._taskShown !== task.id && (task.status === "completed" || task.status === "failed")) {
+    window._taskShown = task.id;
+    showToast(task.status === "failed" ? "Ошибка сканирования: " + task.error : "Сканирование завершено. Результаты обновлены.", task.status === "failed");
   }
+
+  // Deposit Booster ($1k -> $10k)
   const b = st.booster || {};
   window._boosterTrainingMode = Boolean(b.training_unlimited_mode);
   const trBtn = document.getElementById("btn-training-mode");
@@ -872,6 +1145,7 @@ function renderState(st) {
         }).join("");
   }
 
+  // Воронка стратегий 24ч
   const fnl = st.strategy_funnel_24h || {};
   const fMap = fnl.strategies || {};
   const fnlBody = document.getElementById("strategy-funnel-tbody");
@@ -887,13 +1161,14 @@ function renderState(st) {
         }).join("");
   }
 
+  // Раздельный учёт Demo
   const lsm = st.live_strategy_metrics || {};
   const smMap = lsm.strategies || {};
   const lsmBody = document.getElementById("live-strat-metrics-tbody");
+  const leg = lsm.legacy_isolated || {};
+  const legLbl = document.getElementById("legacy-isolated-lbl");
+  if (legLbl) legLbl.textContent = "Legacy изолировано: " + (leg.trades ?? 0) + " сд. (" + (Number(leg.net_pnl_usd || 0) >= 0 ? "+" : "") + Number(leg.net_pnl_usd || 0).toFixed(2) + " USDT)";
   if (lsmBody) {
-    const leg = lsm.legacy_isolated || {};
-    const legLbl = document.getElementById("legacy-isolated-lbl");
-    if (legLbl) legLbl.textContent = "Legacy изолировано: " + (leg.trades ?? 0) + " сд. (" + (Number(leg.net_pnl_usd || 0) >= 0 ? "+" : "") + Number(leg.net_pnl_usd || 0).toFixed(2) + " USDT)";
     const smKeys = Object.keys(smMap);
     lsmBody.innerHTML = smKeys.length === 0
       ? "<tr><td colspan=8 style=color:var(--muted)>Нет данных раздельного учёта</td></tr>"
@@ -911,15 +1186,18 @@ function renderState(st) {
   const stratMapWfa = wfaVal.strategies || {};
   const activeCount = new Set([].concat(demoLabOn ? demoLabList : [], Object.keys(stratMapWfa).filter(function(k) { return Boolean((stratMapWfa[k] || {}).wfe_passed); }))).size;
   const dynBadge = document.getElementById("dyn-demo-lab-badge");
-  if (dynBadge) dynBadge.textContent = "🧪 Demo Lab: " + activeCount + " страт. × $1k + Shadow" + (pausedList.length ? (" · ⏸ " + pausedList.length) : "");
+  if (dynBadge) {
+    dynBadge.className = demoLabOn ? "badge badge-purple" : "badge badge-green";
+    dynBadge.textContent = (demoLabOn ? ("🧪 Demo Lab: " + activeCount + " страт.") : ("🛡 WFA Only: " + activeCount + " страт.")) + " + Shadow" + (pausedList.length ? (" · ⏸ " + pausedList.length) : "");
+  }
   const dynShTitle = document.getElementById("dyn-shadow-title");
   if (dynShTitle) dynShTitle.textContent = "🧪 Live Shadow (" + (shList.length || activeCount) + " страт. · $1k)";
   const dynSigTitle = document.getElementById("dyn-signals-title");
   if (dynSigTitle) dynSigTitle.textContent = "🎯 Актуальные сигналы (" + activeCount + " активных страт. · " + ((stCfg.core_pairs || []).length || 20) + " пар)";
+  const shLbl = document.getElementById("shadow-lab-summary-lbl");
+  if (shLbl) shLbl.textContent = "Shadow: " + (shLab.total_open ?? 0) + " откр. / " + (shLab.total_closed ?? 0) + " закр.";
   const shBody = document.getElementById("shadow-lab-tbody");
   if (shBody) {
-    const shLbl = document.getElementById("shadow-lab-summary-lbl");
-    if (shLbl) shLbl.textContent = "Shadow: " + (shLab.total_open ?? 0) + " откр. / " + (shLab.total_closed ?? 0) + " закр.";
     shBody.innerHTML = shList.length === 0
       ? "<tr><td colspan=9 style=color:var(--muted)>Ожидание первых сигналов в Live Shadow...</td></tr>"
       : shList.map(function(r) {
@@ -930,42 +1208,108 @@ function renderState(st) {
         }).join("");
   }
 
-  // Единый рейтинг Shadow vs Real Demo
+  // Сборка Единой Матрицы Стратегий (Real Demo + Live Shadow + Sparklines + Вердикт)
   const shById = {};
   shList.forEach(function(r) { shById[r.strategy_id] = r; });
+  const sampleByStrat = (window._mlSampleCounts && window._mlSampleCounts.by_strategy) || {};
   const allUnifiedIds = Array.from(new Set([].concat(Object.keys(smMap), Object.keys(shById), demoLabList, Object.keys(stratMapWfa).filter(function(k) { return Boolean((stratMapWfa[k] || {}).wfe_passed); }))));
   window._lastUnifiedRows = allUnifiedIds.map(function(sid) {
     const shR = shById[sid] || {};
     const dmR = smMap[sid] || {};
+    const cat = (window._strategyCatalog || {})[sid] || {};
     const wfaOk = Boolean((stratMapWfa[sid] || {}).wfe_passed);
     const inLab = demoLabOn && demoLabList.indexOf(sid) !== -1;
     const isPaused = pausedSet.has(sid);
     const isActive = (wfaOk || inLab) && !isPaused;
     const shPnl = Number(shR.net_pnl_usd || 0);
     const dmPnl = Number(dmR.net_pnl_usd || 0);
+    const dmTrades = Number(dmR.trades || 0);
+    const shClosed = Number(shR.closed_trades || 0);
+    const dmPf = dmR.profit_factor;
+    const shPf = shR.profit_factor;
+    const mlCnt = Math.max(Number(sampleByStrat[sid] || 0), dmTrades);
+    const spark = (dmTrades >= 3 && dmR.sparkline && dmR.sparkline.length >= 2) ? dmR.sparkline : (shR.sparkline || [1000, 1000 + shPnl]);
     return {
       strategy_id: sid,
+      timeframe: cat.timeframe || "",
+      contour_short: (cat.contour || "").indexOf("Разгон") !== -1 ? "Booster" : "Core",
       wfa_ok: wfaOk,
       in_lab: inLab,
       is_paused: isPaused,
       is_active: isActive,
+      ml_samples: mlCnt,
       sh_eq: Number(shR.pod_equity_usd || 1000),
       sh_pnl: shPnl,
       sh_open: Number(shR.open_trades || 0),
-      sh_closed: Number(shR.closed_trades || 0),
+      sh_closed: shClosed,
       sh_wr: Number(shR.win_rate_pct || 0),
-      sh_pf: shR.profit_factor,
+      sh_pf: shPf,
       sh_r: shR.avg_r,
       dm_pnl: dmPnl,
-      dm_trades: Number(dmR.trades || 0),
+      dm_wr: Number(dmR.win_rate_pct || 0),
+      dm_pf: dmPf,
+      dm_trades: dmTrades,
       dm_open: Number(dmR.open_trades || 0),
       dm_slip: dmR.avg_slippage_bps,
+      sparkline: spark,
       delta: Number((dmPnl - shPnl).toFixed(2))
     };
   });
   renderUnifiedLeaderboard();
+  renderAutoInsights(st, window._lastUnifiedRows);
+  renderPortfolioAnalytics(st);
 
-  // Живая сводка «📍 Что происходит сейчас»
+  // Настройки и таблица фактических лимитов (Пространство 4)
+  const dlBtn = document.getElementById("btn-toggle-demo-lab");
+  if (dlBtn) {
+    dlBtn.className = demoLabOn ? "btn-purple btn-sm" : "btn-ghost btn-sm";
+    dlBtn.textContent = demoLabOn ? "🧪 Режим Demo Lab: ВКЛЮЧЕН (Нажмите, чтобы оставить только WFA)" : "🛡 Режим Demo Lab: ВЫКЛЮЧЕН (Нажмите для включения полигона)";
+  }
+  const limTbody = document.getElementById("cfg-effective-limits-tbody");
+  if (limTbody) {
+    limTbody.innerHTML =
+      "<tr><td><b>Допуск стратегий</b></td><td>Только WFA PASSED</td><td>" + (demoLabOn ? "<span class=\"badge badge-purple\">WFA + Demo Lab (" + activeCount + " страт.)</span>" : "<span class=\"badge badge-green\">Строго WFA PASSED (" + activeCount + " страт.)</span>") + "</td></tr>" +
+      "<tr><td><b>Слоты Автотрейдинга Core</b></td><td>" + (effLim.core_configured_max ?? stCfg.core_max_positions ?? 4) + " поз.</td><td><b>" + (effLim.core_open ?? 0) + " откр.</b> из <b>" + (effLim.core_effective_max ?? 4) + "</b>" + (demoLabOn ? " (расширено Demo Lab)" : "") + "</td></tr>" +
+      "<tr><td><b>Слоты Разгона Booster</b></td><td>" + (effLim.booster_configured_max ?? 2) + " поз.</td><td><b>" + (effLim.booster_open ?? 0) + " откр.</b> из <b>" + (effLim.booster_effective_max ?? 2) + "</b>" + (demoLabOn ? " (расширено Demo Lab)" : "") + "</td></tr>" +
+      "<tr><td><b>Общий лимит одновременных позиций</b></td><td>До " + ((effLim.core_configured_max ?? 4) + (effLim.booster_configured_max ?? 2)) + " поз.</td><td><b>" + (effLim.portfolio_max_concurrent ?? "—") + " поз.</b> (свободно: " + (effLim.portfolio_slots_left ?? "—") + ")</td></tr>" +
+      "<tr><td><b>Совокупный риск портфеля</b></td><td>До 6% капитала</td><td><b>$" + Number(effLim.portfolio_risk_used_usd || 0).toFixed(0) + "</b> из <b>$" + Number(effLim.portfolio_risk_cap_usd || 0).toFixed(0) + "</b> (потолок " + (effLim.portfolio_risk_cap_pct ?? 6) + "%)</td></tr>" +
+      "<tr><td><b>Расчёт капитала на сделку</b></td><td>Изолированный субаккаунт</td><td>" + escapeHtml(effLim.capital_note || "Расчётный капитал $1,000/страт.") + "</td></tr>";
+  }
+
+  // Макро-режим волатильности (Coarse HMM) и Funding Carry (Пространство 3)
+  const cReg = sc.coarse_regime || {};
+  const crBadge = document.getElementById("coarse-regime-badge");
+  const crBox = document.getElementById("coarse-regime-box");
+  if (crBadge && crBox) {
+    if (cReg && cReg.regime) {
+      const rName = String(cReg.regime);
+      crBadge.className = rName.indexOf("PANIC") !== -1 || rName.indexOf("HIGH") !== -1 ? "badge badge-amber" : "badge badge-green";
+      crBadge.textContent = rName + (cReg.risk_multiplier != null ? (" · " + Number(cReg.risk_multiplier).toFixed(2) + "x") : "");
+      crBox.innerHTML =
+        "<div>Состояние рынка 4h: <b>" + escapeHtml(rName) + "</b> · Множитель риска: <b>" + Number(cReg.risk_multiplier ?? 1).toFixed(2) + "x</b></div>" +
+        "<div style=color:var(--muted);margin-top:3px>" + escapeHtml(cReg.note || cReg.reason || "Оценка скрытой марковской модели волатильности BTC/ETH 4h.") + "</div>";
+    } else {
+      crBadge.className = "badge badge-blue";
+      crBadge.textContent = "Активен (1.0x)";
+      crBox.textContent = "Штатный режим волатильности. Нажмите «🔍 Скан» для обновления оценки 4h-режима BTC/ETH.";
+    }
+  }
+  const carryList = sc.carry_opportunities || [];
+  const carryBadge = document.getElementById("carry-count-badge");
+  const carryBody = document.getElementById("carry-opportunities-tbody");
+  if (carryBadge) carryBadge.textContent = carryList.length + " пар";
+  if (carryBody) {
+    carryBody.innerHTML = carryList.length === 0
+      ? "<tr><td colspan=5 style=color:var(--muted)>В текущем скане нет дельта-нейтральных связок с повышенной ставкой фандинга (порог APR ≥ 12%).</td></tr>"
+      : carryList.slice(0, 8).map(function(co) {
+          const frPct = Number(co.funding_rate_8h != null ? co.funding_rate_8h * 100 : (co.funding_rate_pct || 0));
+          const apr = Number(co.net_apr_pct ?? co.apr_pct ?? 0);
+          const basis = Number(co.basis_pct ?? 0);
+          return "<tr><td><b>" + escapeHtml(co.symbol) + "</b></td><td class=pos-green>+" + frPct.toFixed(4) + "%</td><td class=pos-green><b>+" + apr.toFixed(1) + "% APR</b></td><td>" + (basis >= 0 ? "+" : "") + basis.toFixed(3) + "%</td><td><span class=\"badge badge-green\">Spot + Short Perp</span></td></tr>";
+        }).join("");
+  }
+
+  // Статус сервиса и пульс контуров
   const hNow = st.health || {};
   const svcB = document.getElementById("stage-service-badge");
   if (svcB) {
@@ -992,12 +1336,13 @@ function renderState(st) {
     const nowU = new Date();
     const utcMinOfDay = nowU.getUTCHours() * 60 + nowU.getUTCMinutes();
     const minSince4h = utcMinOfDay % 240;
+    const minLeft1h = 60 - nowU.getUTCMinutes();
     if (minSince4h <= 30) {
-      next4hEl.textContent = "🟢 Активно 30-мин окно 4h T1 (осталось " + (30 - minSince4h) + " мин)";
+      next4hEl.textContent = "🟢 Активно 30-мин окно 4h T1 (ост. " + (30 - minSince4h) + "м) · до 1h-свечи: " + minLeft1h + "м";
       next4hEl.style.color = "#34d399";
     } else {
       const leftMin = 240 - minSince4h;
-      next4hEl.textContent = "⏳ До след. 4h-окна T1: " + Math.floor(leftMin / 60) + "ч " + (leftMin % 60) + "м";
+      next4hEl.textContent = "⏳ До 4h-окна: " + Math.floor(leftMin / 60) + "ч " + (leftMin % 60) + "м · до закрытия 1h-свечи: " + minLeft1h + "м";
       next4hEl.style.color = "#38bdf8";
     }
   }
@@ -1047,16 +1392,10 @@ function renderState(st) {
     }
     shStats.textContent = "Стратегий в рейтинге: " + shBoard.length + " · Риск: $" + (shLab.risk_per_trade_usd ?? 15) + "/сд. · Без конфликта тикеров";
   }
-  const wfa = (st.backtest || {}).rolling_wfa || {};
-  if (wfa.status === "ok" && document.getElementById("ml-base-thr")) {
-    const wfeStr = wfa.wfe == null ? "—" : Number(wfa.wfe).toFixed(2);
-    const dsrStr = (wfa.oos_summary && wfa.oos_summary.deflated_sharpe_ratio != null) ? Number(wfa.oos_summary.deflated_sharpe_ratio).toFixed(2) : "—";
-    const s2x = (wfa.oos_stress_2x && wfa.oos_stress_2x.avg_r_multiple != null) ? Number(wfa.oos_stress_2x.avg_r_multiple).toFixed(3) : "—";
-    document.getElementById("ml-base-thr").title = "Rolling WFA: WFE=" + wfeStr + " | DSR=" + dsrStr + " | 2x Stress E[R]=" + s2x;
-  }
+
   renderEquitySvg(b.equity_curve || [1000, bLive], b.floor_usd || 920, b.high_water_mark || 1000, bLive);
 
-  // Пульт Стратегий
+  // Пульт Автопилотов
   const ap = st.autopilot || null;
   const bOn = Boolean(ap && ap.booster_enabled);
   const cOn = Boolean(ap && ap.core_enabled);
@@ -1157,10 +1496,10 @@ function renderState(st) {
   }
   const kpiGSub = document.getElementById("kpi-guard-sub");
   if (kpiGSub) {
-    kpiGSub.textContent = guardErr ? "⚠️ Ошибка Smart Guard" : (!sgObj ? "Загрузка статуса защиты…" : (sgOn ? "Защита Pure SL/TP + Smart Guard" : "⏸ Smart Guard выключен"));
+    kpiGSub.textContent = guardErr ? "⚠️ Ошибка Smart Guard" : (!sgObj ? "Загрузка статуса защиты…" : (sgOn ? "Защита Ratchet + SL/TP активна" : "⏸ Smart Guard выключен"));
   }
   const ivSel = document.getElementById("autopilot-interval");
-  if (document.activeElement !== ivSel && ap.interval_sec) ivSel.value = String(ap.interval_sec);
+  if (ap && document.activeElement !== ivSel && ap.interval_sec) ivSel.value = String(ap.interval_sec);
 
   // Компактная полоса активных позиций (чипы)
   const stickyBanner = document.getElementById("sticky-pos-banner");
@@ -1189,29 +1528,29 @@ function renderState(st) {
   const allSigs = [].concat(sc.approved_signals || [], sc.rejected_signals || []);
   const cList = st.closed_pnl || [];
   document.getElementById("cnt-booster").textContent = "A+: " + aPlusCount;
-  document.getElementById("cnt-signals").textContent = String(allSigs.length);
-  document.getElementById("cnt-pos").textContent = oc.positions + " · " + oc.entry + "/" + oc.protective;
+  document.getElementById("cnt-signals").textContent = activeCount + " активы";
+  document.getElementById("cnt-pos").textContent = oc.positions + " поз.";
   document.getElementById("cnt-ws").textContent = String(ws.symbols_live || 0);
-  document.getElementById("cnt-scr").textContent = String((sc.screener_top || []).length || 0);
+  document.getElementById("cnt-scr").textContent = allSigs.length + " сигн.";
   const totHist = ps ? Number(ps.total_records_count || cList.length) : cList.length;
   document.getElementById("cnt-hist").textContent = totHist > cList.length ? (cList.length + "/" + totHist) : String(cList.length);
   const hLimLbl = document.getElementById("history-limit-lbl");
   if (hLimLbl) hLimLbl.textContent = totHist > cList.length ? ("Показано последние " + cList.length + " из " + totHist + " записей (7д)") : ("Всего записей за 7д: " + totHist);
 
-  // Таблица OI Squeeze
+  // Таблица OI Squeeze (без кнопок ручного входа)
   const sqBody = document.getElementById("oi-squeeze-tbody");
-  if (sqList.length === 0) {
-    sqBody.innerHTML = "<tr><td colspan=12 style=text-align:center;color:var(--muted);padding:14px>Нажмите «🔍 Скан»...</td></tr>";
-  } else {
-    sqBody.innerHTML = sqList.map(function(s) {
-      const side = s.side || (s.direction === "LONG" ? "Buy" : "Sell");
-      const gCls = s.grade === "A+" ? "badge-green" : (s.grade === "A" ? "badge-blue" : "badge-amber");
-      const oiCls = s.oi_delta_45m_pct >= 0 ? "pos-green" : "pos-red";
-      const eSym = escapeHtml(s.symbol);
-      const eSide = escapeHtml(side);
-      const tpVal = s.take_profit || s.take_profit_2 || s.take_profit_1;
-      return "<tr><td><b>" + eSym + "</b></td><td><b>" + escapeHtml(s.setup_type) + "</b></td><td><span class=\"badge " + gCls + "\">" + escapeHtml(s.grade) + " (" + escapeHtml(s.score) + ")</span></td><td class=" + (side === "Buy" ? "pos-green" : "pos-red") + ">" + escapeHtml(s.direction || (side === "Buy" ? "LONG" : "SHORT")) + "</td><td>" + fmtPrice(s.entry_price) + "</td><td class=" + oiCls + ">" + (s.oi_delta_45m_pct >= 0 ? "+" : "") + escapeHtml(s.oi_delta_45m_pct) + "% ($" + escapeHtml(s.oi_value_m) + "M)</td><td>" + escapeHtml(s.funding_rate_pct) + "%</td><td class=" + (s.obi_top5_pct >= 0 ? "pos-green" : "pos-red") + ">" + (s.obi_top5_pct >= 0 ? "+" : "") + escapeHtml(s.obi_top5_pct) + "%</td><td>" + fmtPrice(s.tp1_price) + " / <b>" + fmtPrice(tpVal) + "</b></td><td>" + fmtPrice(s.stop_loss) + "</td><td class=\"wrap-cell\" style=font-size:11px;color:var(--muted)>" + escapeHtml(s.rationale) + "</td><td><button type=\"button\" class=\"btn-success btn-sm\" data-action=\"booster_exec\" data-symbol=\"" + eSym + "\" data-side=\"" + eSide + "\" data-avg=\"" + escapeHtml(s.entry_price) + "\" data-tp=\"" + escapeHtml(tpVal) + "\" data-sl=\"" + escapeHtml(s.stop_loss) + "\">🚀 Вход ($" + Number(b.effective_risk_usd ?? 0).toFixed(0) + ")</button></td></tr>";
-    }).join("");
+  if (sqBody) {
+    if (sqList.length === 0) {
+      sqBody.innerHTML = "<tr><td colspan=11 style=text-align:center;color:var(--muted);padding:14px>Нажмите «🔍 Скан» для расчёта деривативных аномалий...</td></tr>";
+    } else {
+      sqBody.innerHTML = sqList.map(function(s) {
+        const side = s.side || (s.direction === "LONG" ? "Buy" : "Sell");
+        const gCls = s.grade === "A+" ? "badge-green" : (s.grade === "A" ? "badge-blue" : "badge-amber");
+        const oiCls = s.oi_delta_45m_pct >= 0 ? "pos-green" : "pos-red";
+        const tpVal = s.take_profit || s.take_profit_2 || s.take_profit_1;
+        return "<tr><td><b>" + escapeHtml(s.symbol) + "</b></td><td><b>" + escapeHtml(s.setup_type) + "</b></td><td><span class=\"badge " + gCls + "\">" + escapeHtml(s.grade) + " (" + escapeHtml(s.score) + ")</span></td><td class=" + (side === "Buy" ? "pos-green" : "pos-red") + ">" + escapeHtml(s.direction || (side === "Buy" ? "LONG" : "SHORT")) + "</td><td>" + fmtPrice(s.entry_price) + "</td><td class=" + oiCls + ">" + (s.oi_delta_45m_pct >= 0 ? "+" : "") + escapeHtml(s.oi_delta_45m_pct) + "% ($" + escapeHtml(s.oi_value_m) + "M)</td><td>" + escapeHtml(s.funding_rate_pct) + "%</td><td class=" + (s.obi_top5_pct >= 0 ? "pos-green" : "pos-red") + ">" + (s.obi_top5_pct >= 0 ? "+" : "") + escapeHtml(s.obi_top5_pct) + "%</td><td>" + fmtPrice(s.tp1_price) + " / <b>" + fmtPrice(tpVal) + "</b></td><td>" + fmtPrice(s.stop_loss) + "</td><td class=\"wrap-cell\" style=font-size:11px;color:var(--muted)>" + escapeHtml(s.rationale) + "</td></tr>";
+      }).join("");
+    }
   }
 
   if (!hasSnapshot && !ws.msg_count) {
@@ -1251,7 +1590,7 @@ function renderState(st) {
   const sg = st.smart_guard || {};
   const mp = st.manual_prefs || {};
   const symSel = document.getElementById("manual-symbol");
-  if (symSel.options.length === 0 && cfg.core_pairs) {
+  if (symSel && symSel.options.length === 0 && cfg.core_pairs) {
     cfg.core_pairs.forEach(function(s) {
       const o = document.createElement("option");
       o.value = s;
@@ -1262,16 +1601,11 @@ function renderState(st) {
   }
   if (!window._prefsHydrated) {
     window._prefsHydrated = true;
-    if (mp.symbol) symSel.value = mp.symbol;
-    if (mp.order_type) document.getElementById("manual-type").value = mp.order_type;
-    if (mp.qty) document.getElementById("manual-qty").value = mp.qty;
-    if (mp.tp_pct) document.getElementById("manual-tp-pct").value = mp.tp_pct;
-    if (mp.sl_pct) document.getElementById("manual-sl-pct").value = mp.sl_pct;
     document.getElementById("sg-enabled").value = sg.enabled ? "1" : "0";
     document.getElementById("sg-split").value = sg.split_tp_enabled ? "1" : "0";
     if (sg.breakeven_trigger_pct !== undefined) document.getElementById("sg-be-pct").value = sg.breakeven_trigger_pct;
     if (sg.trailing_step_pct !== undefined) document.getElementById("sg-trail-pct").value = sg.trailing_step_pct;
-    if (cfg.max_leverage) document.getElementById("cfg-leverage").value = cfg.max_leverage;
+    if (cfg.max_leverage && document.getElementById("cfg-leverage")) document.getElementById("cfg-leverage").value = cfg.max_leverage;
     if (cfg.core_max_positions) document.getElementById("core-max-pos").value = cfg.core_max_positions;
     if (cfg.core_min_prob_pct) document.getElementById("core-min-prob").value = cfg.core_min_prob_pct;
     const rgc = st.regime_guard_config || {};
@@ -1316,12 +1650,12 @@ function renderState(st) {
         return "<tr><td><b>" + escapeHtml(o.symbol) + "</b></td><td class=" + (o.side === "Buy" ? "pos-green" : "pos-red") + ">" + escapeHtml(o.side) + "</td><td>" + purpose + "</td><td><b>" + escapeHtml(o.qty) + "</b></td><td><b>" + dispPx + "</b></td><td>" + escapeHtml(o.orderStatus) + "</td><td style=font-family:monospace>" + escapeHtml((o.orderId || "").slice(0, 10)) + "</td><td><button type=\"button\" class=\"btn-danger btn-xs\" data-action=\"cancel_ord\" data-account=\"" + escapeHtml(o.account || "autotrade") + "\" data-symbol=\"" + escapeHtml(o.symbol) + "\" data-oid=\"" + escapeHtml(o.orderId || "") + "\">🗑 Отменить</button></td></tr>";
       }).join("");
 
+  // WebSocket L2 (чистая аналитика микроструктуры без ручных кнопок)
   const wsMetrics = ws.metrics || [];
   document.getElementById("ws-metrics-tbody").innerHTML = wsMetrics.map(function(m) {
     const obiCls = m.obi_top5_pct >= 0 ? "pos-green" : "pos-red";
     const cvdCls = m.cvd_usd >= 0 ? "pos-green" : "pos-red";
-    const eSym = escapeHtml(m.symbol);
-    return "<tr><td><b>" + eSym + "</b></td><td>" + fmtPrice(m.mid_price) + " / <span style=color:#38bdf8>" + fmtPrice(m.vamp_price) + "</span></td><td>" + escapeHtml(m.spread_bps) + "</td><td class=" + obiCls + ">" + (m.obi_top5_pct >= 0 ? "+" : "") + escapeHtml(m.obi_top5_pct) + "%</td><td class=" + cvdCls + ">" + (m.cvd_usd >= 0 ? "+$" : "-$") + Math.abs(m.cvd_usd).toLocaleString() + "</td><td>" + escapeHtml(m.flow_imbalance_pct) + "% (" + escapeHtml(m.trades_count) + ")</td><td>" + escapeHtml(m.largest_wall_age_sec) + "с</td><td>" + escapeHtml(m.long_liq_usd) + "$ / " + escapeHtml(m.short_liq_usd) + "$</td><td style=display:flex;gap:4px><button type=\"button\" class=\"btn-success btn-xs\" data-action=\"ws_quick\" data-symbol=\"" + eSym + "\" data-side=\"Buy\" data-avg=\"" + escapeHtml(m.mid_price) + "\">🚀 Лонг</button><button type=\"button\" class=\"btn-danger btn-xs\" data-action=\"ws_quick\" data-symbol=\"" + eSym + "\" data-side=\"Sell\" data-avg=\"" + escapeHtml(m.mid_price) + "\">🔻 Шорт</button></td></tr>";
+    return "<tr><td><b>" + escapeHtml(m.symbol) + "</b></td><td>" + fmtPrice(m.mid_price) + " / <span style=color:#38bdf8>" + fmtPrice(m.vamp_price) + "</span></td><td>" + escapeHtml(m.spread_bps) + "</td><td class=" + obiCls + ">" + (m.obi_top5_pct >= 0 ? "+" : "") + escapeHtml(m.obi_top5_pct) + "%</td><td class=" + cvdCls + ">" + (m.cvd_usd >= 0 ? "+$" : "-$") + Math.abs(m.cvd_usd).toLocaleString() + "</td><td>" + escapeHtml(m.flow_imbalance_pct) + "% (" + escapeHtml(m.trades_count) + ")</td><td>" + escapeHtml(m.largest_wall_age_sec) + "с</td><td>" + escapeHtml(m.long_liq_usd) + "$ / " + escapeHtml(m.short_liq_usd) + "$</td></tr>";
   }).join("");
 
   const liqs = ws.recent_liquidations || [];
@@ -1329,27 +1663,30 @@ function renderState(st) {
     ? "<tr><td colspan=5 style=color:var(--muted);text-align:center;padding:14px>Поток allLiquidation активен — ожидаем крупные ликвидации...</td></tr>"
     : liqs.map(function(l) { return "<tr><td>" + escapeHtml(l.time) + "</td><td><b>" + escapeHtml(l.symbol) + "</b></td><td class=" + (String(l.side || "").includes("LONG") ? "pos-red" : "pos-green") + ">" + escapeHtml(l.side) + "</td><td>" + fmtPrice(l.price) + "</td><td><b>$" + Number(l.usd).toLocaleString() + "</b></td></tr>"; }).join("");
 
+  // Актуальные сигналы (с расчётным R:R и типом ордера вместо кнопок ручного входа)
   document.getElementById("signals-tbody").innerHTML = allSigs.length === 0
-    ? "<tr><td colspan=9 style=text-align:center;color:var(--muted);padding:14px>Нажмите «🔍 Скан»</td></tr>"
+    ? "<tr><td colspan=9 style=text-align:center;color:var(--muted);padding:14px>Нажмите «🔍 Скан» для расчёта свежих сигналов</td></tr>"
     : allSigs.map(function(s) {
         const side = s.side || (s.direction === "LONG" ? "Buy" : "Sell");
         const isRej = String(s.debate_verdict || "").toUpperCase() === "REJECTED";
-        const disAttr = isRej ? " disabled title=\"Сигнал отклонён фильтром\"" : "";
         const verdBadge = isRej ? "<span class=\"badge badge-red\">REJECTED</span>" : "<span class=\"badge badge-green\">" + escapeHtml(s.debate_verdict || "APPROVED") + "</span>";
-        const eSym = escapeHtml(s.symbol);
-        const eSide = escapeHtml(side);
-        const tpVal = s.take_profit || s.take_profit_2 || s.take_profit_1;
-        return "<tr><td><b>" + eSym + "</b></td><td>" + stratLinkHtml(s.strategy_id || s.strategy_name, s.strategy_name || s.strategy_id) + "</td><td class=" + (side === "Buy" ? "pos-green" : "pos-red") + ">" + escapeHtml(s.direction || (side === "Buy" ? "LONG" : "SHORT")) + "</td><td>" + fmtPrice(s.entry_price) + "</td><td>" + fmtPrice(s.stop_loss) + "</td><td>" + fmtPrice(tpVal) + "</td><td><b>" + (Number(s.ml_win_probability) * 100).toFixed(1) + "%</b></td><td>" + verdBadge + "</td><td style=display:flex;gap:5px><button type=\"button\" class=\"btn-primary btn-xs\" data-action=\"exec_sig\" data-symbol=\"" + eSym + "\" data-side=\"" + eSide + "\" data-size=\"" + escapeHtml(s.position_size_coins || s.position_qty || 0) + "\" data-avg=\"" + escapeHtml(s.entry_price) + "\" data-tp=\"" + escapeHtml(tpVal) + "\" data-sl=\"" + escapeHtml(s.stop_loss) + "\"" + disAttr + ">🎯 Стандарт</button><button type=\"button\" class=\"btn-purple btn-xs\" data-action=\"booster_exec\" data-symbol=\"" + eSym + "\" data-side=\"" + eSide + "\" data-avg=\"" + escapeHtml(s.entry_price) + "\" data-tp=\"" + escapeHtml(tpVal) + "\" data-sl=\"" + escapeHtml(s.stop_loss) + "\"" + disAttr + ">🚀 Booster</button></td></tr>";
+        const tpVal = Number(s.take_profit || s.take_profit_2 || s.take_profit_1 || 0);
+        const epVal = Number(s.entry_price || 0);
+        const slVal = Number(s.stop_loss || 0);
+        const riskDist = Math.abs(epVal - slVal);
+        const rrVal = (epVal > 0 && tpVal > 0 && riskDist > 0) ? (Math.abs(tpVal - epVal) / riskDist) : null;
+        const oType = s.order_type || "Market";
+        return "<tr><td><b>" + escapeHtml(s.symbol) + "</b></td><td>" + stratLinkHtml(s.strategy_id || s.strategy_name, s.strategy_name || s.strategy_id) + "</td><td class=" + (side === "Buy" ? "pos-green" : "pos-red") + ">" + escapeHtml(s.direction || (side === "Buy" ? "LONG" : "SHORT")) + "</td><td>" + fmtPrice(epVal) + "</td><td>" + fmtPrice(slVal) + "</td><td>" + fmtPrice(tpVal) + "</td><td><b>" + (rrVal == null ? "—" : ("1:" + rrVal.toFixed(1))) + "</b> · <span style=color:var(--muted)>" + escapeHtml(oType) + "</span></td><td><b>" + (Number(s.ml_win_probability || 0) * 100).toFixed(1) + "%</b></td><td>" + verdBadge + "</td></tr>";
       }).join("");
 
+  // Скринер «Монеты в игре» (без кнопок ручной сделки)
   const scrList = sc.screener_top || [];
   document.getElementById("screener-tbody").innerHTML = scrList.map(function(r) {
     const livePx = Number(window._priceMap[r.symbol] || r.last_price || 0);
-    const eSym = escapeHtml(r.symbol);
-    return "<tr><td><b>" + eSym + "</b></td><td>" + fmtPrice(livePx) + "</td><td><span class=\"badge " + (r.passed ? "badge-green" : "badge-amber") + "\">" + (r.passed ? "IN PLAY" : "WAIT") + "</span></td><td><b>" + Number(r.in_play_score || 0).toFixed(2) + "</b></td><td>" + Number(r.rvol || 0).toFixed(2) + "x</td><td>" + Number(r.natr_pct || 0).toFixed(2) + "%</td><td>" + Number(r.spread_pct || 0).toFixed(4) + "%</td><td>" + escapeHtml(r.mtf_bias || "NEUTRAL") + "</td><td style=display:flex;gap:4px><button type=\"button\" class=\"btn-success btn-xs\" data-action=\"ws_quick\" data-symbol=\"" + eSym + "\" data-side=\"Buy\" data-avg=\"" + escapeHtml(livePx) + "\">🚀 Лонг</button><button type=\"button\" class=\"btn-danger btn-xs\" data-action=\"ws_quick\" data-symbol=\"" + eSym + "\" data-side=\"Sell\" data-avg=\"" + escapeHtml(livePx) + "\">🔻 Шорт</button></td></tr>";
+    return "<tr><td><b>" + escapeHtml(r.symbol) + "</b></td><td>" + fmtPrice(livePx) + "</td><td><span class=\"badge " + (r.passed ? "badge-green" : "badge-amber") + "\">" + (r.passed ? "IN PLAY" : "WAIT") + "</span></td><td><b>" + Number(r.in_play_score || 0).toFixed(2) + "</b></td><td>" + Number(r.rvol || 0).toFixed(2) + "x</td><td>" + Number(r.natr_pct || 0).toFixed(2) + "%</td><td>" + Number(r.spread_pct || 0).toFixed(4) + "%</td><td>" + escapeHtml(r.mtf_bias || "NEUTRAL") + "</td></tr>";
   }).join("");
 
-  // Отрисовка модуля Радар X (Twitter) & Новости
+  // Радар X (Twitter) & Новости (без кнопок ручной сделки)
   const xn = st.x_news || {};
   window._xNewsEnabled = xn.enabled !== false;
   const xnB = document.getElementById("x-news-badge");
@@ -1388,33 +1725,28 @@ function renderState(st) {
         }).join("  •  ");
 
     document.getElementById("xnews-tbody").innerHTML = xnItems.length === 0
-      ? "<tr><td colspan=7 style=text-align:center;color:var(--muted);padding:14px>Нажмите «🔄 Обновить твиты»</td></tr>"
+      ? "<tr><td colspan=6 style=text-align:center;color:var(--muted);padding:14px>Нажмите «🔄 Обновить твиты»</td></tr>"
       : xnItems.map(function(it) {
-          const sym = it.primary_symbol || "BTCUSDT";
-          const coinLbl = sym.replace("USDT", "");
-          const px = Number(window._priceMap[sym] || 100);
           const sCls = it.sentiment === "BULLISH" ? "badge-green" : (it.sentiment === "BEARISH" ? "badge-red" : "badge-blue");
           const symBadges = (it.symbols && it.symbols.length > 0)
-            ? it.symbols.map(function(s) { return "<span class=\"badge badge-purple\">" + s + "</span>"; }).join(" ")
+            ? it.symbols.map(function(s) { return "<span class=\"badge badge-purple\">" + escapeHtml(s) + "</span>"; }).join(" ")
             : "<span style=color:var(--muted)>РЫНОК (BTC)</span>";
-          const eSym = escapeHtml(sym);
-          const eCoin = escapeHtml(coinLbl);
-          return "<tr><td>" + escapeHtml(it.time) + " <span style=color:var(--muted);font-size:10px>(" + escapeHtml(it.age_min) + "м)</span></td><td><b>" + escapeHtml(it.source) + "</b></td><td>" + symBadges + "</td><td><span class=\"badge " + sCls + "\">" + escapeHtml(it.sentiment) + " (" + (it.score >= 0 ? "+" : "") + escapeHtml(it.score) + ")</span></td><td class=\"wrap-cell\">" + escapeHtml(it.headline) + "</td><td style=font-size:11px;color:var(--muted)>" + escapeHtml(it.triggers) + "</td><td style=display:flex;gap:4px><button type=\"button\" class=\"btn-success btn-xs\" data-action=\"ws_quick\" data-symbol=\"" + eSym + "\" data-side=\"Buy\" data-avg=\"" + escapeHtml(px) + "\">🚀 Лонг " + eCoin + "</button><button type=\"button\" class=\"btn-danger btn-xs\" data-action=\"ws_quick\" data-symbol=\"" + eSym + "\" data-side=\"Sell\" data-avg=\"" + escapeHtml(px) + "\">🔻 Шорт " + eCoin + "</button></td></tr>";
+          return "<tr><td>" + escapeHtml(it.time) + " <span style=color:var(--muted);font-size:10px>(" + escapeHtml(it.age_min) + "м)</span></td><td><b>" + escapeHtml(it.source) + "</b></td><td>" + symBadges + "</td><td><span class=\"badge " + sCls + "\">" + escapeHtml(it.sentiment) + " (" + (it.score >= 0 ? "+" : "") + escapeHtml(it.score) + ")</span></td><td class=\"wrap-cell\">" + escapeHtml(it.headline) + "</td><td style=font-size:11px;color:var(--muted)>" + escapeHtml(it.triggers) + "</td></tr>";
         }).join("");
   }
 
-  // Отрисовка модуля Adaptive ML Calibrator
+  // Adaptive ML Calibrator
   const mlc = st.ml_calibration || {};
   window._mlCalEnabled = mlc.enabled !== false;
   const pStats = mlc.portfolio_stats || {};
   const sList = mlc.strategy_list || [];
   const recThr = Number(mlc.recommended_ml_threshold_pct || 58.0);
   const cntMlEl = document.getElementById("cnt-ml");
-  if (cntMlEl) cntMlEl.textContent = recThr.toFixed(0) + "%";
+  if (cntMlEl) cntMlEl.textContent = "ML " + recThr.toFixed(0) + "%";
   const mlBadge = document.getElementById("ml-cal-status-badge");
   if (mlBadge) {
     mlBadge.className = window._mlCalEnabled ? "badge badge-green" : "badge badge-amber";
-    mlBadge.textContent = window._mlCalEnabled ? ("🧠 Авто-калибровка: ВКЛ (порог " + recThr.toFixed(1) + "%)") : "⏸ Авто-калибровка: ВЫКЛ";
+    mlBadge.textContent = window._mlCalEnabled ? ("🧠 Авто-калибровка: ВКЛ (порог " + recThr.toFixed(1) + "%)") : "⏸ Авто-калибровка: ВЫКЛ (нажмите «ВКЛ / ВЫКЛ адаптацию»)";
   }
   if (document.getElementById("ml-rec-thr")) {
     document.getElementById("ml-rec-thr").textContent = recThr.toFixed(1) + "%";
@@ -1429,12 +1761,14 @@ function renderState(st) {
     document.getElementById("ml-top-strat").textContent = sList.length > 0 ? (sList[0].strategy_name + " (" + sList[0].weight_multiplier + "x)") : "—";
     document.getElementById("ml-last-ts").textContent = mlc.last_calibrated_at || "—";
 
-    document.getElementById("ml-cal-tbody").innerHTML = sList.map(function(sr) {
-      const bCls = sr.status === "BOOST" ? "badge-green" : (sr.status === "QUARANTINE" ? "badge-red" : (sr.status === "COOLING" ? "badge-amber" : "badge-blue"));
-      const np = Number(sr.net_pnl_usd || 0);
-      const padj = Number(sr.prob_adjustment_pct || 0);
-      return "<tr><td>" + stratLinkHtml(sr.strategy_name) + "</td><td><span class=\"badge " + bCls + "\">" + sr.badge + "</span></td><td>" + sr.trades + " (" + sr.wins + "W / " + sr.losses + "L)</td><td><b>" + sr.win_rate_pct + "%</b></td><td><b>" + (sr.profit_factor == null ? "—" : sr.profit_factor) + "</b></td><td class=" + (sr.streak >= 0 ? "pos-green" : "pos-red") + "><b>" + sr.streak_str + "</b></td><td class=" + (np >= 0 ? "pos-green" : "pos-red") + ">" + (np >= 0 ? "+$" : "-$") + Math.abs(np).toFixed(2) + "</td><td class=" + (padj >= 0 ? "pos-green" : "pos-red") + ">" + (padj >= 0 ? "+" : "") + padj + "%</td></tr>";
-    }).join("");
+    document.getElementById("ml-cal-tbody").innerHTML = sList.length === 0
+      ? "<tr><td colspan=8 style=color:var(--muted)>Калибратор ожидает закрытых сделок Bybit для расчёта весов.</td></tr>"
+      : sList.map(function(sr) {
+          const bCls = sr.status === "BOOST" ? "badge-green" : (sr.status === "QUARANTINE" ? "badge-red" : (sr.status === "COOLING" ? "badge-amber" : "badge-blue"));
+          const np = Number(sr.net_pnl_usd || 0);
+          const padj = Number(sr.prob_adjustment_pct || 0);
+          return "<tr><td>" + stratLinkHtml(sr.strategy_name) + "</td><td><span class=\"badge " + bCls + "\">" + sr.badge + "</span></td><td>" + sr.trades + " (" + sr.wins + "W / " + sr.losses + "L)</td><td><b>" + sr.win_rate_pct + "%</b></td><td><b>" + (sr.profit_factor == null ? "—" : sr.profit_factor) + "</b></td><td class=" + (sr.streak >= 0 ? "pos-green" : "pos-red") + "><b>" + sr.streak_str + "</b></td><td class=" + (np >= 0 ? "pos-green" : "pos-red") + ">" + (np >= 0 ? "+$" : "-$") + Math.abs(np).toFixed(2) + "</td><td class=" + (padj >= 0 ? "pos-green" : "pos-red") + ">" + (padj >= 0 ? "+" : "") + padj + "%</td></tr>";
+        }).join("");
   }
 
   window._lastClosedPnl = cList;
@@ -1442,27 +1776,46 @@ function renderState(st) {
   renderClosedPnlHistory();
 }
 
-// Единый рейтинг Shadow vs Real Demo (сортировка + фильтры + быстрая пауза)
-window._uSortKey = "sh_pnl";
+// Единая Матрица Стратегий (сортировка + фильтры + Sparkline + Авто-вердикт + полная пауза)
+window._uSortKey = "dm_pnl";
 window._uSortDir = "desc";
 window._uFilter = "ALL";
 window._lastUnifiedRows = [];
+
+function computeStrategyVerdict(r) {
+  if (r.is_paused) return "<span class=\"badge badge-amber\">⏸ Остановлена</span>";
+  if (!r.wfa_ok && !r.in_lab) return "<span class=\"badge badge-red\">⛔ Архив</span>";
+  if (r.dm_trades >= 6 && r.dm_pnl > 0 && (r.dm_pf == null || r.dm_pf >= 1.25)) {
+    if (r.sh_pnl < 0) return "<span class=\"badge badge-green\" title=\"Положительна в Real Demo за счёт защитных фильтров (BTC Guard)\">🛡 Альфа фильтра</span>";
+    return "<span class=\"badge badge-green\">🟢 Лидер портфеля</span>";
+  }
+  if (r.dm_trades < 5 && r.sh_closed < 8) {
+    return "<span class=\"badge badge-blue\">🔵 Набор " + Math.min(20, r.ml_samples) + "/20</span>";
+  }
+  if ((r.dm_trades >= 6 && r.dm_pnl < -15 && r.dm_pf != null && r.dm_pf < 0.85) || (r.dm_trades < 4 && r.sh_closed >= 15 && r.sh_pnl < -35 && r.sh_pf != null && r.sh_pf < 0.80)) {
+    return "<span class=\"badge badge-red\">🔴 Слабая (в бан?)</span>";
+  }
+  if (r.sh_pnl > 0 || r.dm_pnl > 0) return "<span class=\"badge badge-purple\">🟢 Плюсовая</span>";
+  return "<span class=\"badge badge-amber\">🟡 Наблюдение</span>";
+}
 
 function renderUnifiedLeaderboard() {
   const tbody = document.getElementById("unified-strat-tbody");
   if (!tbody) return;
   const rows = (window._lastUnifiedRows || []).filter(function(r) {
     if (window._uFilter === "ACTIVE") return r.is_active;
+    if (window._uFilter === "LEADERS") return (r.dm_pnl > 0 && (r.dm_pf == null || r.dm_pf >= 1.15)) || (r.sh_pnl > 0 && (r.sh_pf == null || r.sh_pf >= 1.15));
     if (window._uFilter === "OPEN") return (r.sh_open > 0 || r.dm_open > 0);
     if (window._uFilter === "PAUSED") return r.is_paused;
     return true;
   });
-  const k = window._uSortKey || "sh_pnl";
+  const k = window._uSortKey || "dm_pnl";
   const mul = window._uSortDir === "asc" ? 1 : -1;
   rows.sort(function(a, b) {
     if (k === "strategy_id") return mul * String(a.strategy_id).localeCompare(String(b.strategy_id));
     const av = Number(a[k] == null ? -1e9 : a[k]);
     const bv = Number(b[k] == null ? -1e9 : b[k]);
+    if (av === bv) return mul * (Number(a.sh_pnl || 0) - Number(b.sh_pnl || 0));
     return mul * (av - bv);
   });
   if (rows.length === 0) {
@@ -1471,25 +1824,27 @@ function renderUnifiedLeaderboard() {
   }
   tbody.innerHTML = rows.map(function(r) {
     let stBadge = "<span class=\"badge badge-red\">⛔ Архив</span>";
-    if (r.is_paused) stBadge = "<span class=\"badge badge-amber\">⏸ Пауза</span>";
+    if (r.is_paused) stBadge = "<span class=\"badge badge-amber\">⏸ Полная пауза</span>";
     else if (r.wfa_ok) stBadge = "<span class=\"badge badge-green\">✅ WFA</span>";
     else if (r.in_lab) stBadge = "<span class=\"badge badge-purple\">🧪 Demo Lab</span>";
+    const mlSub = "<span style=\"font-size:10.5px;color:var(--muted);margin-left:4px\">ML " + Math.min(20, r.ml_samples) + "/20</span>";
     const shCls = r.sh_pnl >= 0 ? "pos-green" : "pos-red";
     const dmCls = r.dm_pnl >= 0 ? "pos-green" : "pos-red";
     const dCls = r.delta >= 0 ? "pos-green" : "pos-red";
-    const pfStr = r.sh_pf == null ? "—" : Number(r.sh_pf).toFixed(2);
+    const shPfStr = r.sh_pf == null ? "—" : Number(r.sh_pf).toFixed(2);
+    const dmPfStr = r.dm_pf == null ? "—" : Number(r.dm_pf).toFixed(2);
     const rStr = r.sh_r == null ? "—" : ((Number(r.sh_r) >= 0 ? "+" : "") + Number(r.sh_r).toFixed(2) + "R");
-    const slipStr = r.dm_slip == null ? "—" : (Number(r.dm_slip).toFixed(1) + " bps");
+    const tfSub = r.timeframe ? ("<div style=font-size:10.5px;color:var(--muted)>" + escapeHtml(r.contour_short + " · " + r.timeframe) + "</div>") : "";
     const togCls = r.is_paused ? "btn-success btn-xs" : "btn-ghost btn-xs";
     const togLbl = r.is_paused ? "▶️ Вкл." : "⏸ Пауза";
-    return "<tr><td>" + stratLinkHtml(r.strategy_id) + "</td>" +
-      "<td>" + stBadge + "</td>" +
-      "<td class=" + shCls + "><b>" + (r.sh_pnl >= 0 ? "+" : "") + r.sh_pnl.toFixed(2) + "$</b> <span style=color:var(--muted);font-size:10.5px>($" + r.sh_eq.toFixed(0) + " · " + r.sh_open + "/" + r.sh_closed + ")</span></td>" +
-      "<td>" + r.sh_wr.toFixed(1) + "% · PF <b>" + pfStr + "</b> · " + rStr + "</td>" +
-      "<td class=" + dmCls + "><b>" + (r.dm_pnl >= 0 ? "+" : "") + r.dm_pnl.toFixed(2) + "$</b></td>" +
-      "<td>" + r.dm_trades + " (" + r.dm_open + " откр.) · " + slipStr + "</td>" +
+    return "<tr><td>" + stratLinkHtml(r.strategy_id) + tfSub + "</td>" +
+      "<td>" + stBadge + mlSub + "</td>" +
+      "<td><span class=" + dmCls + "><b>" + (r.dm_pnl >= 0 ? "+" : "") + r.dm_pnl.toFixed(2) + "$</b></span> <span style=color:var(--muted);font-size:11px>· WR " + r.dm_wr.toFixed(0) + "% · PF <b>" + dmPfStr + "</b> · " + r.dm_trades + " сд." + (r.dm_open > 0 ? (" (+" + r.dm_open + " откр.)") : "") + "</span></td>" +
+      "<td><span class=" + shCls + "><b>" + (r.sh_pnl >= 0 ? "+" : "") + r.sh_pnl.toFixed(2) + "$</b></span> <span style=color:var(--muted);font-size:11px>· WR " + r.sh_wr.toFixed(0) + "% · PF <b>" + shPfStr + "</b> · " + rStr + " (" + r.sh_closed + " сд.)</span></td>" +
+      "<td>" + renderMiniSparklineSvg(r.sparkline) + "</td>" +
       "<td class=" + dCls + ">" + (r.delta >= 0 ? "+" : "") + r.delta.toFixed(2) + "$</td>" +
-      "<td><button type=\"button\" class=\"" + togCls + "\" data-toggle-strategy=\"" + escapeHtml(r.strategy_id) + "\" data-want-pause=\"" + (r.is_paused ? "0" : "1") + "\">" + togLbl + "</button></td></tr>";
+      "<td>" + computeStrategyVerdict(r) + "</td>" +
+      "<td><button type=\"button\" class=\"" + togCls + "\" title=\"Полная остановка/запуск стратегии в Real Demo и Live Shadow\" data-toggle-strategy=\"" + escapeHtml(r.strategy_id) + "\" data-want-pause=\"" + (r.is_paused ? "0" : "1") + "\">" + togLbl + "</button></td></tr>";
   }).join("");
 }
 
@@ -1550,7 +1905,6 @@ function renderClosedPnlHistory() {
     if (symF && String(c.symbol || "").toUpperCase().indexOf(symF) === -1) return false;
     return true;
   });
-  // История Closed PnL: Bybit отдаёт side ЗАКРЫВАЮЩЕГО ордера (Buy закрывает SHORT, Sell закрывает LONG)
   tbody.innerHTML = filtered.length === 0
     ? "<tr><td colspan=9 style=text-align:center;color:var(--muted);padding:14px>Нет сделок по выбранному фильтру.</td></tr>"
     : filtered.map(function(c) {
@@ -1609,17 +1963,47 @@ function renderSimpleEquitySvg(svgId, lblId, points, lineColor) {
     "<text x=12 y=" + (H - 4) + " fill=#94a3b8 font-size=10>$" + minV.toFixed(0) + "</text>";
 }
 
-function formatExitBarHtml(label, counts) {
+function formatExitBarHtml(label, counts, extraRatchetWins) {
   const c = counts || {};
-  const tp = Number(c.TP || 0), ts = Number(c.TIME_STOP || 0), sl = Number(c.SL || 0), oth = Number(c.OTHER || 0);
-  const tot = tp + ts + sl + oth;
-  if (tot <= 0) return "<span style=color:var(--muted)>" + escapeHtml(label) + ": нет закрытий</span>";
-  const pTp = (tp / tot * 100), pTs = (ts / tot * 100), pSl = (sl / tot * 100), pOth = (oth / tot * 100);
+  const hasExplicitBe = c.RATCHET_BE != null;
+  const rbe = hasExplicitBe ? Number(c.RATCHET_BE || 0) : Number(extraRatchetWins || 0);
+  const rawSl = Number(c.SL || 0);
+  const sl = hasExplicitBe ? rawSl : Math.max(0, rawSl - rbe);
+  const tp = Number(c.TP || 0), ts = Number(c.TIME_STOP || 0), oth = Number(c.OTHER || 0);
+  const tot = tp + rbe + ts + sl + oth;
+  if (tot <= 0) return "<div style=color:var(--muted)>" + escapeHtml(label) + ": нет закрытий за выбранный период</div>";
+  const pTp = (tp / tot * 100), pBe = (rbe / tot * 100), pTs = (ts / tot * 100), pSl = (sl / tot * 100), pOth = (oth / tot * 100);
   return "<div style=min-width:220px;flex:1>" +
     "<div style=display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap>" +
     "<span><b>" + escapeHtml(label) + "</b> (" + tot + " закр.):</span>" +
-    "<span><span class=pos-green>TP " + pTp.toFixed(0) + "% (" + tp + ")</span> · <span style=color:#fbbf24>TIME " + pTs.toFixed(0) + "% (" + ts + ")</span> · <span class=pos-red>SL " + pSl.toFixed(0) + "% (" + sl + ")</span>" + (oth > 0 ? (" · Проч. " + oth) : "") + "</span></div>" +
-    "<div class=\"exit-bar-track\"><div class=\"exit-bar-tp\" style=\"width:" + pTp.toFixed(1) + "%\"></div><div class=\"exit-bar-ts\" style=\"width:" + pTs.toFixed(1) + "%\"></div><div class=\"exit-bar-sl\" style=\"width:" + pSl.toFixed(1) + "%\"></div><div class=\"exit-bar-other\" style=\"width:" + pOth.toFixed(1) + "%\"></div></div></div>";
+    "<span><span class=pos-green>TP " + pTp.toFixed(0) + "% (" + tp + ")</span>" +
+    (rbe > 0 ? (" · <span style=color:#38bdf8>🛡 БУ+ " + pBe.toFixed(0) + "% (" + rbe + ")</span>") : "") +
+    " · <span style=color:#fbbf24>TIME " + pTs.toFixed(0) + "% (" + ts + ")</span> · <span class=pos-red>SL " + pSl.toFixed(0) + "% (" + sl + ")</span>" + (oth > 0 ? (" · Проч. " + oth) : "") + "</span></div>" +
+    "<div class=\"exit-bar-track\"><div class=\"exit-bar-tp\" style=\"width:" + pTp.toFixed(1) + "%\"></div><div class=\"exit-bar-be\" style=\"width:" + pBe.toFixed(1) + "%\"></div><div class=\"exit-bar-ts\" style=\"width:" + pTs.toFixed(1) + "%\"></div><div class=\"exit-bar-sl\" style=\"width:" + pSl.toFixed(1) + "%\"></div><div class=\"exit-bar-other\" style=\"width:" + pOth.toFixed(1) + "%\"></div></div></div>";
+}
+
+function buildStrategyAutoSummary(meta, dm, sh) {
+  if (meta.is_paused) return "⏸ Стратегия полностью остановлена пользователем: новые сделки не открываются ни в Real Demo, ни в Live Shadow.";
+  if (meta.admission_status === "BLOCKED") return "⛔ Стратегия находится в архиве и не допущена к открытию реальных сделок.";
+  const dmN = Number(dm.trades || 0);
+  const shN = Number(sh.closed_trades || 0);
+  const dmPnl = Number(dm.net_pnl_usd || 0);
+  const shPnl = Number(sh.net_pnl_usd || 0);
+  const dmPf = dm.profit_factor;
+  const shPf = sh.profit_factor;
+  if (dmN >= 6 && dmPnl > 0 && (dmPf == null || dmPf >= 1.25)) {
+    if (shPnl < 0) {
+      return "🛡 Подтверждён сильный эффект фильтров: без фильтрации в Shadow результат " + shPnl.toFixed(1) + "$, а в Real Demo с BTC Guard — +" + dmPnl.toFixed(1) + "$ (PF " + Number(dmPf || 1).toFixed(2) + "). Оставлять включённой.";
+    }
+    return "🟢 Доказанный лидер: положительное матожидание и в Real Demo (+" + dmPnl.toFixed(1) + "$, PF " + Number(dmPf || 1).toFixed(2) + "), и в Shadow. Рекомендуется держать активной.";
+  }
+  if (dmN < 5 && shN < 10) {
+    return "🔵 Накопление статистической выборки (" + dmN + " Demo / " + shN + " Shadow закрытий). Дайте стратегии набрать 15–20 сделок для объективного вывода.";
+  }
+  if ((dmN >= 6 && dmPnl < -15 && dmPf != null && dmPf < 0.85) || (dmN < 4 && shN >= 15 && shPnl < -35 && shPf != null && shPf < 0.80)) {
+    return "🔴 Отрицательное матожидание на текущей выборке (PF < 0.85). Рекомендуется остановить кнопкой «⏸ Полная пауза» или пересмотреть фильтры.";
+  }
+  return "🟡 Нейтрально-положительная зона наблюдения (" + (meta.target_profile || "контроль динамики R:R") + "). Следите за дельтой между Demo и Shadow.";
 }
 
 function renderStrategyDetail(d) {
@@ -1637,14 +2021,29 @@ function renderStrategyDetail(d) {
   document.getElementById("sd-desc").textContent = meta.desc || "—";
   document.getElementById("sd-params").textContent = "Таймфрейм: " + (meta.timeframe || "—") + " · Горизонт: " + (meta.max_hold || "—") + " · Ордер: " + (meta.order_type || "—") + " · Риск: " + (meta.risk_per_trade || "—");
 
+  // 4 карточки Паспорта стратегии и Авто-вывод
+  const pEntry = document.getElementById("sd-pass-entry");
+  if (pEntry) pEntry.textContent = meta.entry_rule || "Вход по формализованному сигналу стратегии после закрытия свечи.";
+  const pFilters = document.getElementById("sd-pass-filters");
+  if (pFilters) {
+    const mlCnt = Math.max(Number(meta.ml_samples_count || 0), Number(dm.trades || 0));
+    const mlTgt = Number(meta.ml_samples_target || 20);
+    pFilters.innerHTML = escapeHtml(meta.filters_rule || "ML Meta-Labeler + Совет Агентов + BTC Guard.") +
+      "<div style=\"margin-top:4px;font-size:11px;color:#38bdf8\">Выборка ML: <b>" + mlCnt + " / " + mlTgt + "</b> сэмплов</div>";
+  }
+  const pExit = document.getElementById("sd-pass-exit");
+  if (pExit) pExit.textContent = meta.exit_rule || "Защитный SL, целевой TP и перевод в БУ+0.20R через Asymmetric Ratchet.";
+  const pVerd = document.getElementById("sd-pass-verdict");
+  if (pVerd) pVerd.textContent = buildStrategyAutoSummary(meta, dm, sh);
+
   const sdPauseBtn = document.getElementById("btn-sd-toggle-pause");
   if (sdPauseBtn) {
     sdPauseBtn.className = window._activeStrategyPaused ? "btn-success btn-sm" : "btn-warning btn-sm";
-    sdPauseBtn.textContent = window._activeStrategyPaused ? "▶️ Вернуть в Demo" : "⏸ Пауза в Demo";
+    sdPauseBtn.textContent = window._activeStrategyPaused ? "▶️ Включить стратегию (Demo + Shadow)" : "⏸ Полная пауза (Demo + Shadow)";
   }
 
   const admB = document.getElementById("sd-admission-badge");
-  if (window._activeStrategyPaused) { admB.className = "badge badge-amber"; admB.textContent = "⏸ НА ПАУЗЕ (UI)"; }
+  if (window._activeStrategyPaused) { admB.className = "badge badge-amber"; admB.textContent = "⏸ ПОЛНАЯ ПАУЗА (DEMO + SHADOW)"; }
   else if (meta.admission_status === "WFA_PASSED") { admB.className = "badge badge-green"; admB.textContent = "✅ WFA PASSED (В БОЮ)"; }
   else if (meta.admission_status === "DEMO_LAB") { admB.className = "badge badge-purple"; admB.textContent = "🧪 DEMO LAB (В БОЮ)"; }
   else { admB.className = "badge badge-red"; admB.textContent = "⛔ BLOCKED"; }
@@ -1654,7 +2053,7 @@ function renderStrategyDetail(d) {
   const ebBox = document.getElementById("sd-exit-breakdown-box");
   if (ebBox) {
     ebBox.innerHTML = "<div style=display:flex;gap:16px;flex-wrap:wrap>" +
-      formatExitBarHtml("🧪 Shadow исходы", sh.exit_breakdown) +
+      formatExitBarHtml("🧪 Shadow исходы", sh.exit_breakdown, sh.ratchet_be_wins) +
       formatExitBarHtml("💰 Real Demo исходы", d.demo_exit_breakdown) +
       "</div>";
   }
@@ -1717,7 +2116,7 @@ function renderStrategyDetail(d) {
       "<div>Статус: <b>" + escapeHtml(mlc.badge || "⚖️ 1.0x") + "</b> · Серия: <b>" + escapeHtml(mlc.streak_str || "0") + "</b> · Закрыто: <b>" + (mlc.trades || 0) + "</b></div>" +
       "<div style=color:var(--muted);font-size:11.5px;margin-top:4px>" + escapeHtml(sHtml) + "</div>";
   } else {
-    mlBox.innerHTML = "<div style=color:var(--muted)>Пока нет закрытых реальных сделок в калибраторе (вес 1.0x).</div>";
+    mlBox.innerHTML = "<div style=color:var(--muted)>Пока нет закрытых реальных сделок в калибраторе (базовый вес 1.0x).</div>";
   }
 
   // Триангуляция Shadow vs Real Demo по signal_id
@@ -1738,7 +2137,7 @@ function renderStrategyDetail(d) {
   if (recTbody) {
     const rSigs = rec.signals || [];
     recTbody.innerHTML = rSigs.length === 0
-      ? (recDegraded ? "<tr><td colspan=8 style=color:#f87171>⚠️ Данные сверки недоступны из-за ошибки чтения источника</td></tr>" : "<tr><td colspan=8 style=color:var(--muted)>Пока нет сигналов с общим signal_id (появятся после первого скана на v46+)</td></tr>")
+      ? (recDegraded ? "<tr><td colspan=8 style=color:#f87171>⚠️ Данные сверки недоступны из-за ошибки чтения источника</td></tr>" : "<tr><td colspan=8 style=color:var(--muted)>Пока нет сигналов с общим signal_id за выбранный период</td></tr>")
       : rSigs.map(function(s) {
           const pCls = s.pair_status === "MATCHED_BOTH" ? "badge-green" : (s.pair_status === "SHADOW_ONLY" ? "badge-purple" : (s.pair_status === "DEMO_ONLY" ? "badge-blue" : ((String(s.pair_status || "").indexOf("UNVERIFIED") === 0 || s.pair_status === "SOURCE_UNAVAILABLE") ? "badge-red" : "badge-amber")));
           const shInfo = s.shadow || {};
@@ -1764,21 +2163,26 @@ function renderStrategyDetail(d) {
 
   const shClosed = sh.closed_trades_list || [];
   document.getElementById("sd-shadow-closed-tbody").innerHTML = shClosed.length === 0
-    ? "<tr><td colspan=10 style=color:var(--muted)>Пока нет закрытых сделок Shadow</td></tr>"
+    ? "<tr><td colspan=10 style=color:var(--muted)>Пока нет закрытых сделок Shadow за выбранный период</td></tr>"
     : shClosed.map(function(c) {
         const p = Number(c.pnl_usd || 0);
         const r = Number(c.realized_r || 0);
-        return "<tr><td><b>" + escapeHtml(c.symbol) + "</b></td><td class=" + (c.side === "Buy" ? "pos-green" : "pos-red") + ">" + (c.side === "Buy" ? "LONG" : "SHORT") + "</td><td>" + fmtPrice(c.entry_px) + "</td><td>" + fmtPrice(c.exit_px) + "</td><td><span class=\"badge " + (c.exit_reason === "TP" ? "badge-green" : (c.exit_reason === "SL" ? "badge-red" : "badge-amber")) + "\">" + escapeHtml(c.exit_reason) + "</span></td><td class=" + (p >= 0 ? "pos-green" : "pos-red") + ">" + (p >= 0 ? "+" : "") + p.toFixed(2) + "$</td><td class=" + (r >= 0 ? "pos-green" : "pos-red") + ">" + (r >= 0 ? "+" : "") + r.toFixed(2) + "R</td><td>$" + Number(c.fees_usd || 0).toFixed(3) + "</td><td>" + Number(c.hold_hours || 0).toFixed(1) + "ч</td><td>" + escapeHtml(c.closed_at || "—") + "</td></tr>";
+        const isRatchetWin = c.exit_reason === "SL" && p > 0;
+        const rsnLbl = isRatchetWin ? "RATCHET_BE" : c.exit_reason;
+        const rsnCls = (c.exit_reason === "TP" || isRatchetWin) ? "badge-green" : (c.exit_reason === "SL" ? "badge-red" : "badge-amber");
+        return "<tr><td><b>" + escapeHtml(c.symbol) + "</b></td><td class=" + (c.side === "Buy" ? "pos-green" : "pos-red") + ">" + (c.side === "Buy" ? "LONG" : "SHORT") + "</td><td>" + fmtPrice(c.entry_px) + "</td><td>" + fmtPrice(c.exit_px) + "</td><td><span class=\"badge " + rsnCls + "\">" + escapeHtml(rsnLbl) + "</span></td><td class=" + (p >= 0 ? "pos-green" : "pos-red") + ">" + (p >= 0 ? "+" : "") + p.toFixed(2) + "$</td><td class=" + (r >= 0 ? "pos-green" : "pos-red") + ">" + (r >= 0 ? "+" : "") + r.toFixed(2) + "R</td><td>$" + Number(c.fees_usd || 0).toFixed(3) + "</td><td>" + Number(c.hold_hours || 0).toFixed(1) + "ч</td><td>" + escapeHtml(c.closed_at || "—") + "</td></tr>";
       }).join("");
 
   const traces = d.demo_traces || [];
   document.getElementById("sd-demo-traces-tbody").innerHTML = traces.length === 0
-    ? "<tr><td colspan=13 style=color:var(--muted)>Пока нет реальных Demo-ордеров по этой стратегии</td></tr>"
+    ? "<tr><td colspan=13 style=color:var(--muted)>Пока нет реальных Demo-ордеров по этой стратегии за выбранный период</td></tr>"
     : traces.map(function(t) {
         const p = t.closed_pnl_usd;
         const r = t.realized_r;
         const er = String(t.exit_reason || "").trim();
-        const erBadge = !er ? "—" : ("<span class=\"badge " + (er === "TP" ? "badge-green" : (er === "SL" ? "badge-red" : "badge-amber")) + "\">" + escapeHtml(er) + "</span>");
+        const isRatchet = er === "SL" && p != null && Number(p) > 0;
+        const erLbl = isRatchet ? "RATCHET_BE" : er;
+        const erBadge = !er ? "—" : ("<span class=\"badge " + ((er === "TP" || isRatchet) ? "badge-green" : (er === "SL" ? "badge-red" : "badge-amber")) + "\">" + escapeHtml(erLbl) + "</span>");
         const lat = t.fill_latency_ms == null ? "—" : (t.fill_latency_ms >= 1000 ? (Number(t.fill_latency_ms / 1000).toFixed(1) + "с") : (t.fill_latency_ms + "мс"));
         return "<tr><td><b>" + escapeHtml(t.symbol) + "</b></td><td class=" + (t.side === "Buy" ? "pos-green" : "pos-red") + ">" + (t.side === "Buy" ? "LONG" : "SHORT") + "</td><td><span class=\"badge " + (t.status === "OPEN" ? "badge-blue" : (t.status === "CLOSED" ? "badge-green" : "badge-amber")) + "\">" + escapeHtml(t.status) + "</span></td><td>" + erBadge + "</td><td>" + escapeHtml(lat) + "</td><td>" + (t.signal_entry_px == null ? "—" : fmtPrice(t.signal_entry_px)) + "</td><td>" + (t.actual_fill_px == null ? "—" : fmtPrice(t.actual_fill_px)) + "</td><td>" + (t.slippage_bps == null ? "—" : Number(t.slippage_bps).toFixed(1) + " bps") + "</td><td>$" + Number(t.fees_usd || 0).toFixed(3) + "</td><td class=" + (p == null ? "" : (Number(p) >= 0 ? "pos-green" : "pos-red")) + ">" + (p == null ? "—" : ((Number(p) >= 0 ? "+" : "") + Number(p).toFixed(2) + "$")) + "</td><td class=" + (r == null ? "" : (Number(r) >= 0 ? "pos-green" : "pos-red")) + ">" + (r == null ? "—" : ((Number(r) >= 0 ? "+" : "") + Number(r).toFixed(2) + "R")) + "</td><td>" + (t.hold_hours == null ? "—" : Number(t.hold_hours).toFixed(1) + "ч") + "</td><td>" + escapeHtml(t.opened_at_utc || "—") + "</td></tr>";
       }).join("");
@@ -1787,7 +2191,8 @@ function renderStrategyDetail(d) {
 async function fetchStrategyDetail(sid) {
   if (!sid) return;
   try {
-    const r = await fetch(API_BASE + "/api/strategy_detail?id=" + encodeURIComponent(sid), {credentials: "same-origin"});
+    const pSuffix = (window._analyticsPeriod && window._analyticsPeriod !== "all") ? ("&period=" + encodeURIComponent(window._analyticsPeriod)) : "";
+    const r = await fetch(API_BASE + "/api/strategy_detail?id=" + encodeURIComponent(sid) + pSuffix, {credentials: "same-origin"});
     if (r.status === 401) { redirectToLogin(); return; }
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
@@ -1827,7 +2232,7 @@ function closeStrategyDetail(fromPopState, skipScroll) {
 
 async function toggleStrategyPause(sid, wantPause) {
   const res = await apiPost("/api/strategy_toggle", {strategy_id: sid, paused: wantPause});
-  showToast(res.paused ? ("⏸ Стратегия " + sid + " поставлена на паузу в Demo") : ("▶️ Стратегия " + sid + " возвращена в Demo"));
+  showToast(res.paused ? ("⏸ Стратегия " + sid + " полностью остановлена (Real Demo + Live Shadow)") : ("▶️ Стратегия " + sid + " включена (Real Demo + Live Shadow)"));
   await refreshState(true);
   if (window._activeStrategyDetail === sid) await fetchStrategyDetail(sid);
 }
@@ -1871,7 +2276,7 @@ window.addEventListener("popstate", function() {
   }
 });
 
-// Клик по логотипу KAIROS возвращает на главную страницу терминала без дубля в history
+// Клик по логотипу KAIROS возвращает на главную страницу аналитики без дубля в history
 const brandHomeLink = document.getElementById("brand-home-link");
 if (brandHomeLink) {
   brandHomeLink.addEventListener("click", function(e) {
@@ -1883,7 +2288,7 @@ if (brandHomeLink) {
       const el = document.getElementById(id);
       if (el) el.classList.remove("open");
     });
-    activateTab("tab-signals");
+    activateTab("ws-analytics");
     if (wasDetail || window.location.pathname !== "/" || window.location.hash) {
       try { history.pushState({}, "", "/"); } catch (err) {}
     }
