@@ -80,18 +80,23 @@ class SmartLimitChaser:
             if planned_rr >= 1.1 and actual_rr < 0.80 * planned_rr:
                 raise ExchangeError(f"Дрейф цены ухудшил R:R ({actual_rr:.2f} < {0.80 * planned_rr:.2f})")
         effective_link_id = order_link_id or ("at-" + uuid.uuid4().hex[:30])
+        try:
+            px_fmt = self.spm.fmt_step(price, spec["tick_size"], side == "Buy", round_up=(side == "Sell"))
+        except TypeError:
+            px_fmt = self.spm.fmt_step(price, spec["tick_size"], side == "Buy")
         payload = {
             "category": "linear",
             "symbol": symbol,
             "side": side,
             "orderType": "Limit",
             "qty": qs,
-            "price": self.spm.fmt_step(price, spec["tick_size"], side == "Buy"),
+            "price": px_fmt,
             "timeInForce": "PostOnly",
             "positionIdx": position_idx,
             "orderLinkId": effective_link_id,
             "takeProfit": self.spm.fmt_step(take_profit, spec["tick_size"], False),
             "stopLoss": self.spm.fmt_step(stop_loss, spec["tick_size"], False),
+            "slTriggerBy": "MarkPrice",
             "tpslMode": "Full",
         }
         if getattr(self.spm, "ledger", None):

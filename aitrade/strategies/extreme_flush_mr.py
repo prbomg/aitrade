@@ -29,11 +29,16 @@ def generate_extreme_flush_mr_signal(
     tp_rr: float = 2.2,
     max_hold_bars: int = 12,
     require_wick: bool = True,
-    oi_history: Optional[List[Dict[str, Any]]] = None,
+    oi_history: Optional[List[Any]] = None,
     use_post_only: bool = True,
+    adx_1h: Optional[float] = None,
 ) -> Optional[TradeSignal]:
     """Генерирует контр-трендовый сигнал MR1_EXTREME_FLUSH строго по закрытым 1h барам."""
     if len(bars_1h) < 35:
+        return None
+
+    # Блокировка против сильного безоткатного тренда (ADX > 38) при отсутствии перекоса фандинга
+    if adx_1h is not None and float(adx_1h) > 38.0 and abs(float(funding_rate)) < 0.00025:
         return None
 
     # Проверка динамики OI: если OI резко растёт (+1.5%+), это приток новых трендовых позиций, а не каскад ликвидаций
@@ -42,8 +47,14 @@ def generate_extreme_flush_mr_signal(
         parsed_oi = []
         for row in oi_history:
             try:
-                ts_o = int(row.get("timestamp", 0) or 0)
-                val_o = float(row.get("openInterest", 0) or 0)
+                if isinstance(row, (tuple, list)) and len(row) >= 2:
+                    ts_o = int(row[0] or 0)
+                    val_o = float(row[1] or 0)
+                elif isinstance(row, dict):
+                    ts_o = int(row.get("timestamp", 0) or 0)
+                    val_o = float(row.get("openInterest", 0) or 0)
+                else:
+                    continue
                 if val_o > 0:
                     parsed_oi.append((ts_o, val_o))
             except Exception:

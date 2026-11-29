@@ -39,6 +39,7 @@ class AdaptiveMLCalibrator:
         "C3_ENSEMBLE_VOTE_2OF3",
         "S1_TREND_RETEST",
     ]
+    ACTIVE_CALIBRATED_STRATEGIES = frozenset(DEFAULT_STRATEGIES)
     SESSIONS = ("ASIA", "EUROPE", "US_OVERLAP")
     QUARANTINE_TTL_SEC = 48 * 3600
     THOMPSON_PRIOR_ALPHA = 2.0
@@ -212,14 +213,32 @@ class AdaptiveMLCalibrator:
         gross_profit_all = 0.0
         gross_loss_all = 0.0
 
-        for item in ordered:
+        # Агрегируем частичные закрытия одной позиции по entry_intent_id (если присутствует),
+        # чтобы частичный выход + финальный стоп/тейк не раздували число сделок и серии побед/поражений
+        grouped_items: List[Dict[str, Any]] = []
+        by_intent: Dict[str, Dict[str, Any]] = {}
+        for raw_it in ordered:
+            iid = str(raw_it.get("entry_intent_id") or "").strip()
+            if iid:
+                if iid not in by_intent:
+                    agg = dict(raw_it)
+                    agg["closedPnl"] = float(raw_it.get("closedPnl", 0) or 0)
+                    by_intent[iid] = agg
+                    grouped_items.append(agg)
+                else:
+                    by_intent[iid]["closedPnl"] = float(by_intent[iid]["closedPnl"]) + float(raw_it.get("closedPnl", 0) or 0)
+                    by_intent[iid]["updatedTime"] = max(int(by_intent[iid].get("updatedTime") or 0), int(raw_it.get("updatedTime") or 0))
+            else:
+                grouped_items.append(raw_it)
+
+        for item in grouped_items:
             pnl = float(item.get("closedPnl", 0) or 0)
             if abs(pnl) < 1e-9:
                 continue
             raw_s = str(item.get("strategy_id") or "UNATTRIBUTED")
             s_name = raw_s.split(":", 1)[1].strip() if ":" in raw_s else raw_s.strip()
-            # Изолируем legacy/неатрибутированные и ручные сделки от калибровки и порога ML
-            if not s_name or s_name in ("UNATTRIBUTED", "MANUAL"):
+            # Строго изолируем старые legacy, архивные (S3/B3) и ручные сделки от калибровки и порога ML
+            if not s_name or s_name not in self.ACTIVE_CALIBRATED_STRATEGIES:
                 continue
             ts_ms = int(item.get("entry_created_ms") or item.get("createdTime") or item.get("updatedTime") or 0)
             sess = self.detect_session_utc(ts_ms)

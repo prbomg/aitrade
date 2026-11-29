@@ -46,7 +46,7 @@ def request(base_url, key, secret, method, path, params, timeout=8):
         with _time_lock:
             offset = _time_offset_ms
         ts = str(int(time.time() * 1000) + offset)
-        recv = "10000"
+        recv = "20000"
         payload = (
             urllib.parse.urlencode(sorted(params.items()))
             if method == "GET"
@@ -79,6 +79,8 @@ def request(base_url, key, secret, method, path, params, timeout=8):
         if not isinstance(data, dict) or data.get("retCode") != 0:
             code = data.get("retCode") if isinstance(data, dict) else None
             if path.endswith("/set-leverage") and code == 110043:
+                return dict(data, retCode=0)
+            if path.endswith("/trading-stop") and code == 34040:
                 return dict(data, retCode=0)
             if code == 10002 and not synced_clock:
                 synced_clock = True

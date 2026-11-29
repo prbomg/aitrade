@@ -189,6 +189,8 @@ class DepositBoosterManager:
         state_dirty = False
 
         for item in closed_pnl_list:
+            if not belongs(item):
+                continue
             sym = str(item.get("symbol", ""))
             upd_ms = int(item.get("updatedTime", 0) or item.get("createdTime", 0) or 0)
             pnl = float(item.get("closedPnl", 0) or 0)
@@ -201,15 +203,13 @@ class DepositBoosterManager:
                         cd_map[sym] = new_until
                         state_dirty = True
 
+            realized_total += pnl
+            total_trades += 1
+            if pnl > 0:
+                wins += 1
             if upd_ms >= limits_ms:
                 realized_since_limit_reset += pnl
-            if belongs(item):
-                realized_total += pnl
-                total_trades += 1
-                if pnl > 0:
-                    wins += 1
-                if upd_ms >= limits_ms:
-                    realized_today += pnl
+                realized_today += pnl
 
         active_cd_list: List[str] = []
         if training_mode:
@@ -324,7 +324,7 @@ class DepositBoosterManager:
             cap_model = "virtual campaign; account shared; risk capital capped at 1000 USDT"
 
         circuit_breaker_tripped = (not training_mode) and (
-            (realized_since_limit_reset + min(0.0, sum(float(p.get("unrealisedPnl", 0) or 0) for p in open_positions)) <= -daily_limit_usd)
+            (realized_since_limit_reset + min(0.0, unrealized) <= -daily_limit_usd)
             or live_eq <= floor_usd
         )
 

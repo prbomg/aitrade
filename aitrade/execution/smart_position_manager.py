@@ -6,7 +6,7 @@ from aitrade.exchange.transport import request, ExchangeError
 from aitrade.storage import atomic_json
 from aitrade.config import BASE_DIR
 import urllib.request, uuid, threading
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
 
 class SmartPositionManager:
     SPEC_HOSTS = ("https://api-demo.bybit.com", "https://api.bybit.com", "https://api.bytick.com")
@@ -94,11 +94,13 @@ class SmartPositionManager:
         return dict(spec)
 
     @staticmethod
-    def fmt_step(val: float, step: float, round_down: bool = True) -> str:
+    def fmt_step(val: float, step: float, round_down: bool = True, round_up: bool = False) -> str:
         if not math.isfinite(val) or not math.isfinite(step) or val < 0 or step <= 0:
             raise ValueError("Некорректный размер/шаг")
-        dstep=Decimal(str(step)); units=(Decimal(str(val))/dstep).to_integral_value(rounding=ROUND_DOWN if round_down else ROUND_HALF_UP)
-        return format(units*dstep, 'f')
+        dstep = Decimal(str(step))
+        mode = ROUND_UP if round_up else (ROUND_DOWN if round_down else ROUND_HALF_UP)
+        units = (Decimal(str(val)) / dstep).to_integral_value(rounding=mode)
+        return format(units * dstep, 'f')
 
     def place_tp1_half_limit(self, symbol: str, position_side: str, total_size: float, tp1_price: float, position_idx: int = 0, order_link_id: str = "", target_qty=None) -> Dict[str, Any]:
         spec = self.get_spec(symbol)
@@ -241,16 +243,21 @@ class SmartPositionManager:
                     actions.append({"ok":True,"symbol":sym,"action":"TP1_30%"})
                 move=((mark-avg)/avg if side=="Buy" else (avg-mark)/avg)*100
                 sl=float(p.get("stopLoss") or 0);be=(sl>=avg if side=="Buy" else 0<sl<=avg)
-                if sl>0 and not be and "initial_sl" not in record:
-                    record["initial_sl"]=float(intent.get("sl") or sl)
-                init_sl=float(record.get("initial_sl") or sl)
+                intent_sl=float(intent.get("sl") or 0.0)
+                if "initial_sl" not in record:
+                    if intent_sl > 0:
+                        record["initial_sl"] = intent_sl
+                    elif sl > 0 and not be:
+                        record["initial_sl"] = sl
+                init_sl=float(record.get("initial_sl") or intent_sl or sl)
                 risk_pct=(abs(avg-init_sl)/avg)*100.0 if (avg>0 and init_sl>0) else self.breakeven_trigger_pct
                 move_r = (move / risk_pct) if risk_pct > 1e-6 else 0.0
                 be_trigger=max(self.breakeven_trigger_pct,risk_pct*1.0)
-                atr15_raw=float(((intent.get("signal_context") or {}).get("features") or {}).get("atr15") or 0.0)
-                atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else 0.0
+                feats = ((intent.get("signal_context") or {}).get("features") or {})
+                atr15_raw=float(feats.get("atr15") or 0.0)
+                atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else float(feats.get("atr_15m_pct") or 0.0)
                 # Asymmetric Ratchet Protection для интрадей/свинг стратегий:
-                # до +1.45R (интрадей) / +2.0R (4h) позиция дышит свободно; после — перенос SL в BE+0.15R
+                # до +1.45R (интрадей) / +2.0R (4h) позиция дышит свободно; после — перенос SL в BE+0.20R
                 # и широкий волатильностный трейлинг после +2.2R (интрадей) / +3.0R (4h).
                 if is_s1:
                     ratchet_be_r = 2.0 if is_4h_swing else 1.45
@@ -259,16 +266,27 @@ class SmartPositionManager:
                         spec = self.get_spec(sym)
                         lock_frac = max(self.fee_buffer_pct, 0.0020, (risk_pct / 100.0) * 0.20)
                         be_lock_px = avg * (1.0 + lock_frac) if side == "Buy" else avg * (1.0 - lock_frac)
-                        be_str = self.fmt_step(be_lock_px, spec["tick_size"], round_down=False)
-                        resp_be = self.signed_post("/v5/position/trading-stop", {
-                            "category": "linear", "symbol": sym, "stopLoss": be_str, "tpslMode": "Full", "positionIdx": int(idx)
-                        })
-                        if resp_be.get("retCode") == 0:
-                            actions.append({"ok": True, "symbol": sym, "action": "RATCHET_BE+0.15R"})
+                        # Защита от Bybit 10001: отправляем SL только если текущая цена строго лучше уровня переноса
+                        mark_safe = (mark > be_lock_px + spec["tick_size"]) if side == "Buy" else (mark < be_lock_px - spec["tick_size"])
+                        if mark_safe:
+                            be_str = self.fmt_step(be_lock_px, spec["tick_size"], round_down=(side == "Buy"), round_up=(side == "Sell"))
+                            try:
+                                resp_be = self.signed_post("/v5/position/trading-stop", {
+                                    "category": "linear", "symbol": sym, "stopLoss": be_str, "tpslMode": "Full", "positionIdx": int(idx)
+                                })
+                                if resp_be.get("retCode") == 0:
+                                    actions.append({"ok": True, "symbol": sym, "action": "RATCHET_BE+0.15R"})
+                            except ExchangeError as r_exc:
+                                if r_exc.code not in (10001, 34040):
+                                    raise
                     if move_r >= ratchet_trail_r and float(p.get("trailingStop") or 0) <= 0:
                         trail_step = max(2.5, 2.2 * atr15_pct) if is_4h_swing else max(1.4, 1.8 * atr15_pct)
-                        self.activate_trailing_stop(sym, mark, trail_step, idx)
-                        actions.append({"ok": True, "symbol": sym, "action": "RATCHET_TRAILING"})
+                        try:
+                            self.activate_trailing_stop(sym, mark, trail_step, idx)
+                            actions.append({"ok": True, "symbol": sym, "action": "RATCHET_TRAILING"})
+                        except ExchangeError as t_exc:
+                            if t_exc.code not in (10001, 34040):
+                                raise
                 elif not is_s3 and move>=be_trigger:
                     if not be:
                         self.move_sl_to_breakeven(sym,side,avg,idx);actions.append({"ok":True,"symbol":sym,"action":"BREAKEVEN"})

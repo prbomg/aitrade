@@ -355,8 +355,9 @@ body {
   const pwInput = document.getElementById("password");
   const btnTogglePw = document.getElementById("btn-toggle-pw");
   const params = new URLSearchParams(window.location.search);
-  const nextUrl = (params.get("next") || "/").startsWith("/") && !(params.get("next") || "").startsWith("//")
-    ? (params.get("next") || "/")
+  const rawNext = params.get("next") || "/";
+  const nextUrl = rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.includes("\\")
+    ? rawNext
     : "/";
 
   function showError(msg) {

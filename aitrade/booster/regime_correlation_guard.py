@@ -105,7 +105,7 @@ class RegimeAndCorrelationGuard:
         k_data: Optional[Dict[str, Any]] = None
         last_exc: Optional[Exception] = None
         for host in self.BYBIT_KLINE_HOSTS:
-            k_url = f"{host}/v5/market/kline?category=linear&symbol=BTCUSDT&interval=5&limit=4"
+            k_url = f"{host}/v5/market/kline?category=linear&symbol=BTCUSDT&interval=5&limit=5"
             try:
                 k_data = self._curl_json(k_url)
                 break
@@ -122,10 +122,18 @@ class RegimeAndCorrelationGuard:
         if len(k_list) >= 3:
             cur_close = float(k_list[0][4] or 0)
             cur_open = float(k_list[0][1] or cur_close)
-            prev_open_15m = float(k_list[2][1] or cur_open)
             btc_px = cur_close
-            if cur_open > 0:
-                chg_5m = ((cur_close - cur_open) / cur_open) * 100.0
+            cur_chg_5m = ((cur_close - cur_open) / cur_open) * 100.0 if cur_open > 0 else 0.0
+            # На первых секундах новой 5m-свечи k_list[0] ещё почти нулевая — учитываем и только что закрытый бар k_list[1]
+            if len(k_list) >= 4:
+                cl_close = float(k_list[1][4] or 0)
+                cl_open = float(k_list[1][1] or cl_close)
+                closed_chg_5m = ((cl_close - cl_open) / cl_open) * 100.0 if cl_open > 0 else 0.0
+                chg_5m = closed_chg_5m if abs(closed_chg_5m) > abs(cur_chg_5m) else cur_chg_5m
+                prev_open_15m = float(k_list[3][1] or k_list[2][1] or cur_open)
+            else:
+                chg_5m = cur_chg_5m
+                prev_open_15m = float(k_list[2][1] or cur_open)
             if prev_open_15m > 0:
                 chg_15m = ((cur_close - prev_open_15m) / prev_open_15m) * 100.0
 

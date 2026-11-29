@@ -26,12 +26,18 @@ def generate_oi_trend_expansion_signal(
     if len(bars_15m) < 25 or not oi_history or len(oi_history) < 4:
         return None
 
-    # Bybit возвращает open-interest history от новых к старым или наоборот — сортируем по timestamp
+    # Bybit возвращает open-interest history как список кортежей (ts, oi) или словарей — поддерживаем оба формата
     parsed_oi = []
     for row in oi_history:
         try:
-            ts = int(row.get("timestamp", 0) or 0)
-            val = float(row.get("openInterest", 0) or 0)
+            if isinstance(row, (tuple, list)) and len(row) >= 2:
+                ts = int(row[0] or 0)
+                val = float(row[1] or 0)
+            elif isinstance(row, dict):
+                ts = int(row.get("timestamp", 0) or 0)
+                val = float(row.get("openInterest", 0) or 0)
+            else:
+                continue
             if val > 0:
                 parsed_oi.append((ts, val))
         except Exception:
@@ -106,6 +112,7 @@ def generate_oi_trend_expansion_signal(
         invalidation_rule=f"Pure SL/TP ({tp_rr:.1f}R) или закрытие через {max_hold_hours}ч",
         features={
             "post_only": 0.0,
+            "atr15": round(atr_15m, 6),
             "oi_delta_45m_pct": round(oi_delta_pct, 3),
             "atr_15m_pct": round((atr_15m / entry) * 100.0, 3),
         },

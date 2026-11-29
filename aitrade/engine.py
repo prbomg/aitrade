@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -165,11 +166,13 @@ class AITradeCombineEngine:
         auto_execute_demo: bool = False,
         max_signals: int = 8,
         fetch_live_account_state: bool = True,
+        paused_strategies: Optional[Any] = None,
     ) -> Dict[str, Any]:
         uni = self.settings.get("universe", {})
         core_pairs = symbols or uni.get("core_pairs", [])
         autotrade_set = set(uni.get("autotrade_pairs") or core_pairs)
         booster_set = set(uni.get("booster_pairs") or core_pairs)
+        paused_set = {str(x).strip() for x in (paused_strategies or ()) if str(x).strip()}
 
         all_tickers = self.client.get_tickers()
         ticker_map = {t["symbol"]: t for t in all_tickers if "symbol" in t}
@@ -213,7 +216,7 @@ class AITradeCombineEngine:
             ctx_by_sym[sym] = ctx
             screener_results.append(ctx.screener)
             if ctx.candles_15m:
-                last_ts_ms = max(last_ts_ms or 0, int(ctx.candles_15m[-1].timestamp))
+                last_ts_ms = max(last_ts_ms or 0, int(ctx.candles_15m[-1].timestamp) + 900_000)
             if sym in autotrade_set and len(ctx.candles_1h) >= 30:
                 h1_autotrade[sym] = ctx.candles_1h
                 fr_autotrade[sym] = float(ctx.screener.funding_rate or 0.0)
@@ -255,14 +258,27 @@ class AITradeCombineEngine:
         t1_wide_spread_or_short = 0
         booster_in_play_pairs = 0
 
-        def evaluate_and_bucket(sig: TradeSignal, ctx: MarketContext) -> None:
+        def evaluate_and_bucket(sig: TradeSignal, ctx: MarketContext) -> TradeSignal:
+            sig.features = dict(sig.features or {})
+            tf_str = str(sig.timeframe or "15")
+            if "bar_ts_ms" not in sig.features:
+                if ("240" in tf_str or "4h" in tf_str) and ctx.candles_4h:
+                    sig.features["bar_ts_ms"] = int(ctx.candles_4h[-1].timestamp)
+                elif ("60" in tf_str or "1h" in tf_str) and ctx.candles_1h:
+                    sig.features["bar_ts_ms"] = int(ctx.candles_1h[-1].timestamp)
+                elif ctx.candles_15m:
+                    sig.features["bar_ts_ms"] = int(ctx.candles_15m[-1].timestamp)
+            bar_id_part = int(sig.features.get("bar_ts_ms") or 0)
             if not sig.signal_id:
-                sig.signal_id = "sig-" + uuid.uuid4().hex[:16]
+                if bar_id_part > 0:
+                    raw_key = f"{sig.strategy_id}:{sig.symbol}:{sig.side}:{bar_id_part}"
+                    sig.signal_id = "sig-" + hashlib.sha1(raw_key.encode("utf-8")).hexdigest()[:16]
+                else:
+                    sig.signal_id = "sig-" + uuid.uuid4().hex[:16]
             if not sig.signal_created_ms:
                 sig.signal_created_ms = int(time.time() * 1000)
             # Обогащаем ВСЕ стратегии единым ML-вектором (vwap_zscore, rsi_14, rvol, clv_proxy),
             # чтобы WalkForwardMetaLabeler реально накапливал обучающие сэмплы из закрытых сделок
-            sig.features = dict(sig.features or {})
             if ctx.candles_15m and "vwap_zscore" not in sig.features:
                 try:
                     base_ml = _build_ml_features(ctx.candles_15m, obi_smoothed=ctx.micro.smoothed_obi)
@@ -315,6 +331,7 @@ class AITradeCombineEngine:
                         d_row["idle_reason"] = f"Отклонён ML/Cost-фильтром ({cal_st or 'ML'})"
                     else:
                         d_row["idle_reason"] = f"Отклонён DebateCouncil ({sig.debate_verdict})"
+            return sig
 
         for sym, ctx in ctx_by_sym.items():
             sym_signals: List[TradeSignal] = []
@@ -325,7 +342,7 @@ class AITradeCombineEngine:
                         last_4h_close_ms = int(ctx.candles_4h[-1].timestamp) + 14_400_000
                         last_15m_close_ms = (int(ctx.candles_15m[-1].timestamp) + 900_000) if ctx.candles_15m else last_4h_close_ms
                         bar_age_ms = last_15m_close_ms - last_4h_close_ms
-                        if -900_000 <= bar_age_ms <= 30 * 60_000:
+                        if -900_000 <= bar_age_ms <= 15 * 60_000:
                             diag["T1_DONCHIAN_TSMOM"]["eligible_window"] = True
                             diag["T1_DONCHIAN_TSMOM"]["pairs_checked"] += 1
                             ref_live_px = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_4h[-1].close
@@ -346,14 +363,14 @@ class AITradeCombineEngine:
                     else:
                         t1_wide_spread_or_short += 1
 
-                # 0b) 1h/4h стратегии (Fresh Bar Gate: 1h <= 15m после закрытия бара, 4h <= 30m) + фильтр активности RVOL
+                # 0b) 1h/4h стратегии (Fresh Bar Gate: 1h ровно первые 15м после закрытия бара, 4h первые 30м)
                 if ctx.screener.spread_pct <= 0.15 and len(ctx.candles_1h) >= 35:
                     ref_px_live = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
                     ref_15m_close_ms = (int(ctx.candles_15m[-1].timestamp) + 900_000) if ctx.candles_15m else None
-                    is_fresh_1h = _is_fresh_bar_close(int(ctx.candles_1h[-1].timestamp), 3_600_000, ref_15m_close_ms, 15 * 60_000)
+                    is_fresh_1h = _is_fresh_bar_close(int(ctx.candles_1h[-1].timestamp), 3_600_000, ref_15m_close_ms, 0)
                     is_fresh_4h = (
                         len(ctx.candles_4h) >= 35
-                        and _is_fresh_bar_close(int(ctx.candles_4h[-1].timestamp), 14_400_000, ref_15m_close_ms, 30 * 60_000)
+                        and _is_fresh_bar_close(int(ctx.candles_4h[-1].timestamp), 14_400_000, ref_15m_close_ms, 15 * 60_000)
                     )
                     active_coin = ctx.screener.passed or float(ctx.screener.rvol or 0.0) >= 0.6
 
@@ -368,6 +385,7 @@ class AITradeCombineEngine:
                             funding_rate=float(ctx.screener.funding_rate or 0.0),
                             oi_history=ctx.oi_history,
                             use_post_only=True,
+                            adx_1h=float(ctx.screener.adx_1h or 0.0),
                         )
                         if mr1_sig is not None:
                             sym_signals.append(mr1_sig)
@@ -521,23 +539,38 @@ class AITradeCombineEngine:
                         if b1_sig is not None:
                             sym_signals.append(b1_sig)
 
-            diag["C3_ENSEMBLE_VOTE_2OF3"]["eligible_window"] = True
-            diag["C3_ENSEMBLE_VOTE_2OF3"]["pairs_checked"] += 1
-            for v_side in ("Buy", "Sell"):
-                voters = [s for s in sym_signals if s.side == v_side and s.strategy_id != "C3_ENSEMBLE_VOTE_2OF3"]
-                unique_voters = {s.strategy_id for s in voters}
-                unique_families = {STRATEGY_FAMILIES.get(sid, sid) for sid in unique_voters}
-                # Требуем совпадения минимум 2 РАЗНЫХ классов стратегий (не дублируем однотипные пробои)
-                if len(unique_voters) >= 2 and len(unique_families) >= 2:
-                    ref_s = voters[0]
-                    avg_sl_dist = sum(abs(s.entry_price - s.stop_loss) for s in voters) / len(voters)
-                    c3_entry = ref_s.entry_price * (0.9997 if v_side == "Buy" else 1.0003)
-                    c3_sl = c3_entry - avg_sl_dist if v_side == "Buy" else c3_entry + avg_sl_dist
-                    c3_tp1 = c3_entry + avg_sl_dist * 1.6 if v_side == "Buy" else c3_entry - avg_sl_dist * 1.6
-                    c3_tp2 = c3_entry + avg_sl_dist * 3.0 if v_side == "Buy" else c3_entry - avg_sl_dist * 3.0
-                    if c3_sl > 0 and c3_tp1 > 0 and c3_tp2 > 0:
-                        sym_signals.append(
-                            TradeSignal(
+            # Сначала оцениваем все базовые сигналы через EntryDrift / ML / Risk / Debate,
+            # чтобы в C3_ENSEMBLE_VOTE_2OF3 голосовали ТОЛЬКО реально допущенные и не остановленные стратегии
+            sym_approved: List[TradeSignal] = []
+            for base_sig in sym_signals:
+                if base_sig.strategy_id in paused_set:
+                    continue
+                eval_sig = evaluate_and_bucket(base_sig, ctx)
+                if eval_sig.debate_verdict == "APPROVED" and eval_sig.passed_ml_filter:
+                    sym_approved.append(eval_sig)
+
+            if "C3_ENSEMBLE_VOTE_2OF3" not in paused_set:
+                diag["C3_ENSEMBLE_VOTE_2OF3"]["eligible_window"] = True
+                diag["C3_ENSEMBLE_VOTE_2OF3"]["pairs_checked"] += 1
+                for v_side in ("Buy", "Sell"):
+                    voters = [
+                        s for s in sym_approved
+                        if s.side == v_side
+                        and s.strategy_id not in ("C3_ENSEMBLE_VOTE_2OF3", "B2_DONCHIAN_INTRADAY", "S3_VWAP_RANGE")
+                    ]
+                    unique_voters = {s.strategy_id for s in voters}
+                    unique_families = {STRATEGY_FAMILIES.get(sid, sid) for sid in unique_voters}
+                    # Требуем совпадения минимум 2 РАЗНЫХ классов одобренных стратегий
+                    if len(unique_voters) >= 2 and len(unique_families) >= 2:
+                        ref_s = voters[0]
+                        avg_sl_dist = sum(abs(s.entry_price - s.stop_loss) for s in voters) / len(voters)
+                        mid_now = float(ctx.orderbook.mid_price or ref_s.entry_price)
+                        c3_entry = mid_now * (0.9997 if v_side == "Buy" else 1.0003)
+                        c3_sl = c3_entry - avg_sl_dist if v_side == "Buy" else c3_entry + avg_sl_dist
+                        c3_tp1 = c3_entry + avg_sl_dist * 1.6 if v_side == "Buy" else c3_entry - avg_sl_dist * 1.6
+                        c3_tp2 = c3_entry + avg_sl_dist * 3.0 if v_side == "Buy" else c3_entry - avg_sl_dist * 3.0
+                        if c3_sl > 0 and c3_tp1 > 0 and c3_tp2 > 0:
+                            c3_sig = TradeSignal(
                                 symbol=sym,
                                 strategy_id="C3_ENSEMBLE_VOTE_2OF3",
                                 strategy_name=f"Ensemble Vote ({len(unique_voters)}x / {len(unique_families)} fam)",
@@ -550,21 +583,19 @@ class AITradeCombineEngine:
                                 take_profit_2=round(c3_tp2, 6),
                                 base_winrate_est=0.55,
                                 rationale=[
-                                    f"Согласованный сигнал {len(unique_voters)} стратегий ({len(unique_families)} классов): "
+                                    f"Согласованный сигнал {len(unique_voters)} одобренных стратегий ({len(unique_families)} классов): "
                                     + ", ".join(sorted(unique_voters))
                                 ],
-                                invalidation_rule="PostOnly Limit; Ratchet BE +0.15R при +1.45R; MaxHold=24ч",
+                                invalidation_rule="PostOnly Limit; Ratchet BE +0.20R при +1.45R; MaxHold=24ч",
                                 features={
                                     "post_only": 1.0,
                                     "retest_ttl_bars": 2.0,
                                     "ensemble_votes": float(len(unique_voters)),
                                     "ensemble_families": float(len(unique_families)),
+                                    "bar_ts_ms": int((ref_s.features or {}).get("bar_ts_ms") or 0),
                                 },
                             )
-                        )
-
-            for sig in sym_signals:
-                evaluate_and_bucket(sig, ctx)
+                            evaluate_and_bucket(c3_sig, ctx)
 
         # 3) Рукав B Автотрейдинга: кросс-секционный «Моментум + Фандинг» (только в ликвидные часы UTC)
         if in_liquid_hours and len(h1_autotrade) >= 2 and self.settings.get("strategy_mode", "s1_s3") != "legacy":
@@ -626,13 +657,21 @@ class AITradeCombineEngine:
             diag["T2_RS_BTC_BREAKOUT"]["idle_reason"] = "Есть одобренный сигнал T2 (RS vs BTC)"
         elif not diag["T2_RS_BTC_BREAKOUT"]["idle_reason"]:
             p_t2 = diag["T2_RS_BTC_BREAKOUT"]["pairs_checked"]
-            diag["T2_RS_BTC_BREAKOUT"]["idle_reason"] = f"Нет лидера/аутсайдера (RS>=2.2% к BTC + 12h пробой) на {p_t2} парах"
+            diag["T2_RS_BTC_BREAKOUT"]["idle_reason"] = (
+                f"Нет лидера/аутсайдера (RS>=2.2% к BTC + 12h пробой) на {p_t2} парах"
+                if p_t2 > 0
+                else "Вне 15-мин окна закрытия 1h-бара"
+            )
 
         if diag["C2_MTF_COMBO_BREAKOUT"]["approved"] > 0:
             diag["C2_MTF_COMBO_BREAKOUT"]["idle_reason"] = "Есть одобренный сигнал C2 (MTF Combo)"
         elif not diag["C2_MTF_COMBO_BREAKOUT"]["idle_reason"]:
             p_c2 = diag["C2_MTF_COMBO_BREAKOUT"]["pairs_checked"]
-            diag["C2_MTF_COMBO_BREAKOUT"]["idle_reason"] = f"Нет совпадения 4 факторов (4h+RS+VWAP+8h) на {p_c2} парах"
+            diag["C2_MTF_COMBO_BREAKOUT"]["idle_reason"] = (
+                f"Нет совпадения 4 факторов (4h+RS+VWAP+8h) на {p_c2} парах"
+                if p_c2 > 0
+                else "Вне 15-мин окна закрытия 1h-бара"
+            )
 
         if diag["B6_EMA_PULLBACK_TREND"]["approved"] > 0:
             diag["B6_EMA_PULLBACK_TREND"]["idle_reason"] = "Есть одобренный сигнал B6 (EMA21 откат)"
@@ -644,13 +683,21 @@ class AITradeCombineEngine:
             diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["idle_reason"] = "Есть одобренный сигнал B7 (Сквиз фандинга)"
         elif not diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["idle_reason"]:
             p_b7 = diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["pairs_checked"]
-            diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["idle_reason"] = f"Нет экстремального фандинга + пробоя 4h на {p_b7} парах"
+            diag["B7_FUNDING_SQUEEZE_MOMENTUM"]["idle_reason"] = (
+                f"Нет экстремального фандинга + пробоя 4h на {p_b7} парах"
+                if p_b7 > 0
+                else "Вне 15-мин окна закрытия 1h-бара"
+            )
 
         if diag["T3_KELTNER_TREND_4H"]["approved"] > 0:
             diag["T3_KELTNER_TREND_4H"]["idle_reason"] = "Есть одобренный сигнал T3 (4h Keltner)"
         elif not diag["T3_KELTNER_TREND_4H"]["idle_reason"]:
             p_t3 = diag["T3_KELTNER_TREND_4H"]["pairs_checked"]
-            diag["T3_KELTNER_TREND_4H"]["idle_reason"] = f"Нет свежего пробоя 4h канала Кельтнера на {p_t3} парах"
+            diag["T3_KELTNER_TREND_4H"]["idle_reason"] = (
+                f"Нет свежего пробоя 4h канала Кельтнера на {p_t3} парах"
+                if p_t3 > 0
+                else "Вне 30-мин окна закрытия 4h-бара"
+            )
 
         if diag["C3_ENSEMBLE_VOTE_2OF3"]["approved"] > 0:
             diag["C3_ENSEMBLE_VOTE_2OF3"]["idle_reason"] = "Есть ансамблевый сигнал C3 (>=2 голосов)"

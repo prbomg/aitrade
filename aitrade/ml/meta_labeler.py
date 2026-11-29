@@ -217,6 +217,22 @@ class WalkForwardMetaLabeler:
 
     MIN_CALIBRATION_SAMPLES = 100
     WFA_VALIDATION_PATH: Optional[Any] = None
+    PURE_TP2_STRATEGIES = frozenset({
+        "T1_DONCHIAN_TSMOM",
+        "T2_RS_BTC_BREAKOUT",
+        "T3_KELTNER_TREND_4H",
+        "MR1_EXTREME_FLUSH",
+        "S2_LIQUIDITY_SWEEP_RECLAIM",
+        "B1_SQUEEZE_BREAKOUT",
+        "B2_DONCHIAN_INTRADAY",
+        "B4_ORB_SESSION_BREAKOUT",
+        "B5_OI_TREND_EXPANSION",
+        "B6_EMA_PULLBACK_TREND",
+        "B7_FUNDING_SQUEEZE_MOMENTUM",
+        "C2_MTF_COMBO_BREAKOUT",
+        "C3_ENSEMBLE_VOTE_2OF3",
+        "S1_TREND_RETEST",
+    })
     WFA_APPROVED_STRATEGIES = {
         "T1_DONCHIAN_TSMOM",
         "S1_TREND_RETEST",
@@ -244,8 +260,9 @@ class WalkForwardMetaLabeler:
         return None
 
     def __init__(self, settings: Dict[str, Any]) -> None:
-        ml_cfg = settings.get("ml_filter", {})
-        ex_cfg = settings.get("exchange", {})
+        self._settings = settings if isinstance(settings, dict) else {}
+        ml_cfg = self._settings.get("ml_filter", {})
+        ex_cfg = self._settings.get("exchange", {})
         self.cost_lambda = float(ml_cfg.get("cost_selectivity_lambda", 1.5))
         self.di_threshold = float(ml_cfg.get("di_threshold", 1.25))
         self.min_win_prob = float(ml_cfg.get("min_win_probability", 0.58))
@@ -253,11 +270,33 @@ class WalkForwardMetaLabeler:
         self.label_horizon = int(ml_cfg.get("label_horizon_bars", 8))
         self.maker_fee = float(ex_cfg.get("maker_fee_rate", 0.0002))
         self.taker_fee = float(ex_cfg.get("taker_fee_rate", 0.00055))
-        demo_lab = settings.get("demo_lab", {}) if isinstance(settings, dict) else {}
-        is_demo_mode = str(ex_cfg.get("mode", "demo")).lower() == "demo"
-        self.demo_lab_enabled = bool(demo_lab.get("enabled", False) and is_demo_mode)
-        self.demo_lab_strategies = set(demo_lab.get("admit_experimental_strategies") or [])
+        self._demo_lab_override: Optional[bool] = None
+        self._demo_lab_strategies_override: Optional[set] = None
         self._candidate_samples: List[Dict[str, Any]] = []
+
+    @property
+    def demo_lab_enabled(self) -> bool:
+        if self._demo_lab_override is not None:
+            return bool(self._demo_lab_override)
+        demo_lab = self._settings.get("demo_lab", {}) if isinstance(self._settings, dict) else {}
+        ex_cfg = self._settings.get("exchange", {}) if isinstance(self._settings, dict) else {}
+        is_demo_mode = str(ex_cfg.get("mode", "demo")).lower() == "demo"
+        return bool(demo_lab.get("enabled", False) and is_demo_mode)
+
+    @demo_lab_enabled.setter
+    def demo_lab_enabled(self, val: Optional[bool]) -> None:
+        self._demo_lab_override = None if val is None else bool(val)
+
+    @property
+    def demo_lab_strategies(self) -> set:
+        if self._demo_lab_strategies_override is not None:
+            return self._demo_lab_strategies_override
+        demo_lab = self._settings.get("demo_lab", {}) if isinstance(self._settings, dict) else {}
+        return set(demo_lab.get("admit_experimental_strategies") or [])
+
+    @demo_lab_strategies.setter
+    def demo_lab_strategies(self, val: Any) -> None:
+        self._demo_lab_strategies_override = None if val is None else set(val)
 
     def _extract_historical_matrix(
         self, candles: List[Candle], direction_sign: float, strategy_id: Optional[str] = None
@@ -612,6 +651,14 @@ class WalkForwardMetaLabeler:
         target_tp1_pct = (
             abs(signal.take_profit_1 - signal.entry_price) / max(signal.entry_price, 1e-9) * 100.0
         )
+        eff_tp_px = (
+            float(signal.take_profit_2)
+            if (signal.strategy_id in self.PURE_TP2_STRATEGIES and float(signal.take_profit_2 or 0.0) > 0.0)
+            else float(signal.take_profit_1)
+        )
+        ev_target_pct = (
+            abs(eff_tp_px - signal.entry_price) / max(signal.entry_price, 1e-9) * 100.0
+        )
         stop_pct = max(signal.stop_distance_pct, 0.01)
 
         # Порог P_cal по контуру: 0.50 для 4h TSMOM, 0.52 для Разгона, 0.60 для прочих стратегий Автотрейдинга
@@ -624,13 +671,14 @@ class WalkForwardMetaLabeler:
         else:
             req_prob = self.min_win_prob
 
+        wfa_artifact_ok = self.load_wfa_validation_status(signal.strategy_id)
+
         # Холодный старт (< 100 реальных сэмплов): строгий fail-closed WFA Gatekeeper
         if len(X_train) < self.min_samples:
             emp_wr = round(sum(y_train) / len(y_train), 4) if y_train else 0.50
             exp_ret = round(
-                emp_wr * target_tp1_pct - (1.0 - emp_wr) * stop_pct - total_roundtrip_cost_pct, 3
+                emp_wr * ev_target_pct - (1.0 - emp_wr) * stop_pct - total_roundtrip_cost_pct, 3
             )
-            wfa_artifact_ok = self.load_wfa_validation_status(signal.strategy_id)
             if wfa_validated is not None:
                 is_wfa_ok = bool(wfa_validated)
                 cal_status = "WARMING_UP" if is_wfa_ok else "WARMING_UP_BLOCKED_BY_WFA"
@@ -658,17 +706,31 @@ class WalkForwardMetaLabeler:
                 is_wfa_ok
                 and cold_ev_ok
                 and di_value <= self.di_threshold
-                and target_tp1_pct >= cost_threshold_pct
+                and ev_target_pct >= cost_threshold_pct
             )
+            return signal
+
+        # Даже при >= 100 сэмплах стратегия, явно заблокированная WFA (и не входящая в Demo Lab), не должна оживать
+        if wfa_validated is False or (
+            wfa_validated is None
+            and wfa_artifact_ok is False
+            and not (self.demo_lab_enabled and signal.strategy_id in self.demo_lab_strategies)
+        ):
+            signal.features["ml_calibration_status"] = "BLOCKED_BY_WFA"
+            signal.ml_win_probability = 0.0
+            signal.expected_return_pct = -total_roundtrip_cost_pct
+            signal.cost_threshold_pct = cost_threshold_pct
+            signal.dissimilarity_index = di_value
+            signal.passed_ml_filter = False
             return signal
 
         p_cal, backend = self.fit_predict_calibrated_prob(X_train, y_train, intervals, x_new)
         expected_return_pct = round(
-            p_cal * target_tp1_pct - (1.0 - p_cal) * stop_pct - total_roundtrip_cost_pct,
+            p_cal * ev_target_pct - (1.0 - p_cal) * stop_pct - total_roundtrip_cost_pct,
             3,
         )
 
-        passed_cost = expected_return_pct > 0.0 and (p_cal * target_tp1_pct) >= cost_threshold_pct
+        passed_cost = expected_return_pct > 0.0 and (p_cal * ev_target_pct) >= cost_threshold_pct
         passed_di = di_value <= self.di_threshold
         passed_prob = p_cal >= req_prob
 

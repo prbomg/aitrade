@@ -24,14 +24,20 @@ from aitrade.booster.env_manager import BybitEnvManager
 from aitrade.config import BASE_DIR, load_settings
 from aitrade.engine import AITradeCombineEngine
 from aitrade.exchange.ws_stream import BybitV5WebSocketHub
-from aitrade.execution.audit_metrics import StrategyFunnel24h, build_shadow_demo_reconciliation, compute_live_strategy_metrics
+from aitrade.execution.audit_metrics import (
+    LIVE_ACTIVE_STRATEGIES,
+    StrategyFunnel24h,
+    build_shadow_demo_reconciliation,
+    compute_live_strategy_metrics,
+    normalize_strategy_id,
+)
 from aitrade.execution.shadow_engine import LiveShadowEngine
 from aitrade.execution.smart_position_manager import SmartPositionManager
 from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.61"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.62"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -64,11 +70,11 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "timeframe": "1h",
         "max_hold": "до 12 часов",
         "order_type": "Limit PostOnly",
-        "desc": "Контртрендовый выкуп кульминационных сквизов и каскадных ликвидаций (VWAP Z >= 2.2 + RSI + высокое закрытие бара).",
-        "entry_rule": "Экстремальное отклонение от сессионного VWAP (|Z| >= 2.2), истощение RSI (<30 / >70) и разворотный CLV закрытия 1h-свечи.",
-        "filters_rule": "Блокировка против парового катка ADX > 38 без сквиза фандинга, вход строго Limit PostOnly (Maker 0.02%).",
-        "exit_rule": "SL 1.25 ATR за пиком выноса, быстрый возврат к среднему TP 1.9R, Asymmetric Ratchet +1.45R, Time-Stop 12ч.",
-        "target_profile": "Mean Reversion · исторический WR ~53.5%, R:R 1:1.9",
+        "desc": "Контртрендовый выкуп кульминационных сквизов и каскадных ликвидаций (VWAP |Z| >= 2.4 + RSI + откуп бара).",
+        "entry_rule": "Экстремальное отклонение от сессионного VWAP (|Z| >= 2.4), истощение RSI (<=30 / >=70) и разворотный CLV закрытия 1h-свечи.",
+        "filters_rule": "Защита от трендового катка (ADX <= 38 и запрет при росте OI > +1.5%), вход строго Limit PostOnly (Maker 0.02%).",
+        "exit_rule": "SL max(1.5%, 2.0 ATR) за пиком выноса, возврат к среднему TP 2.2R, Asymmetric Ratchet +1.45R, Time-Stop 12ч.",
+        "target_profile": "Mean Reversion · исторический WR ~53.5%, R:R 1:2.2",
     },
     "S2_LIQUIDITY_SWEEP_RECLAIM": {
         "contour": "Автотрейдинг (Core)",
@@ -76,23 +82,23 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "timeframe": "1h / 4h",
         "max_hold": "до 18 часов",
         "order_type": "Limit PostOnly",
-        "desc": "Ложный закол (SFP / Liquidity Sweep) 20-часового экстремума с возвратом внутрь диапазона по направлению 4h-структуры.",
-        "entry_rule": "Тень 1h-свечи снимает стопы за 20-часовым High/Low (закол >= 0.15 ATR), а тело закрывается обратно внутри уровня.",
-        "filters_rule": "Согласие с 4h EMA50 или перекос фандинга против толпы, сильный CLV хвоста, исполнение Limit PostOnly.",
-        "exit_rule": "Короткий стоп за кончиком тени выноса + 0.35 ATR, TP 2.2R внутри диапазона, Ratchet +1.45R, лимит 18ч.",
-        "target_profile": "SFP Reclaim · проверенный WR ~57.8% (+0.32R), R:R 1:2.2",
+        "desc": "Ложный закол (SFP / Liquidity Sweep) 12-часового экстремума с возвратом внутрь диапазона по направлению 4h-структуры.",
+        "entry_rule": "Тень 1h-свечи снимает стопы за 12-часовым High/Low (закол >= 0.15 ATR), а тело закрывается обратно внутри уровня.",
+        "filters_rule": "Согласие с 4h EMA50, сильный CLV хвоста и RVOL >= 1.2, исполнение строго Limit PostOnly.",
+        "exit_rule": "Короткий стоп за кончиком тени выноса + 0.30 ATR, TP 2.4R внутри диапазона, Ratchet +1.45R, лимит 18ч.",
+        "target_profile": "SFP Reclaim · проверенный WR ~57.8% (+0.32R), R:R 1:2.4",
     },
     "B6_EMA_PULLBACK_TREND": {
         "contour": "Разгон (Booster)",
         "tier": "Tier 1 · Live Leader",
         "timeframe": "15m / 1h / 4h",
         "max_hold": "до 12 часов",
-        "order_type": "Market / Chaser",
-        "desc": "Откат к динамической зоне EMA21 в устойчивом 4h-тренде (1h ADX 22–45) с подтверждением разворота на 15m.",
-        "entry_rule": "Коррекция цены к 1h EMA21 по направлению старшего 4h-тренда с отбойной свечой подтверждения.",
-        "filters_rule": "1h ADX в здоровом трендовом коридоре 22–45 (защита от позднего входа на излёте ADX > 45), анти-перегрев.",
-        "exit_rule": "SL за локальным экстремумом отката, TP 2.2R, Asymmetric Ratchet БУ+0.20R при +1.45R, лимит 12ч.",
-        "target_profile": "Лидер портфеля в Real Demo и Shadow · WR 43–48%, PF 1.3–1.7",
+        "order_type": "Limit PostOnly",
+        "desc": "Лимитный откат к динамической зоне EMA21 в устойчивом 4h-тренде (1h ADX >= 20) с подтверждением разворота на 15m.",
+        "entry_rule": "Коррекция цены к 15m/1h EMA21 по направлению старшего 4h-тренда с отбойной свечой подтверждения.",
+        "filters_rule": "1h ADX >= 20 с согласованным 4h импульсом, Maker-исполнение Limit PostOnly (0.02%).",
+        "exit_rule": "SL за локальным экстремумом отката, TP 2.6R, Asymmetric Ratchet БУ+0.20R при +1.45R, лимит 12ч.",
+        "target_profile": "Лидер портфеля в Real Demo и Shadow · WR 43–48%, R:R 1:2.6",
     },
     "B4_ORB_SESSION_BREAKOUT": {
         "contour": "Разгон (Booster)",
@@ -114,8 +120,8 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "order_type": "Market / Chaser",
         "desc": "Пробой альткоинов-лидеров/аутсайдеров с выраженной относительной силой (Relative Strength >= 2.2%) против BTC.",
         "entry_rule": "Покупка топ-лидеров сильнее BTC при пробое локального максимума (или шорт слабейших аутсайдеров при слабости рынка).",
-        "filters_rule": "Обязательный фильтр BTC Regime Guard (даёт основной альфа-перевес в Real Demo), Fresh Bar 1h, R:R >= 1.5.",
-        "exit_rule": "SL по 1h ATR, среднесрочный TP до 3.0R, защита Ratchet в БУ+0.20R от +2.0R, удержание до 48ч.",
+        "filters_rule": "Обязательный фильтр BTC Regime Guard (даёт основной альфа-перевес в Real Demo), 15-мин окно закрытия 1h-свечи.",
+        "exit_rule": "SL по 1h ATR, среднесрочный TP до 3.0R, защита Ratchet в БУ+0.20R от +1.45R, удержание до 48ч.",
         "target_profile": "Относительная сила к BTC · Demo PF > 2.0 с включённым BTC Guard",
     },
     "B7_FUNDING_SQUEEZE_MOMENTUM": {
@@ -126,7 +132,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "order_type": "Market / Chaser",
         "desc": "Контр-фандинговый сквиз: вход по пробою 4h при перекосе фандинга и накопленном открытом интересе против толпы.",
         "entry_rule": "Пробой ценового уровня против перегруженной стороны фандинга (шортокрыл при отрицательной ставке и наоборот).",
-        "filters_rule": "Ужесточённый порог фандинга |FR| >= 0.012% + подтверждение импульса и притока OI.",
+        "filters_rule": "Ужесточённый порог фандинга |FR| >= 0.012% + 15-мин окно закрытия 1h-свечи.",
         "exit_rule": "SL за базой импульса, TP 2.5R на каскаде ликвидаций, Asymmetric Ratchet +1.45R, лимит 18ч.",
         "target_profile": "Сквиз позиционирования · высокий R:R на каскадных движениях",
     },
@@ -135,11 +141,11 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "tier": "Tier 2 · Комбо",
         "timeframe": "15m–4h",
         "max_hold": "до 24 часов",
-        "order_type": "Market / Chaser",
-        "desc": "Ансамблевое голосование независимых семейств: вход только при согласии >= 2 некоррелированных стратегий на монете.",
-        "entry_rule": "Одновременный сигнал в одну сторону минимум от двух независимых семейств (Trend / Squeeze / Sweep / Mean-Rev).",
-        "filters_rule": "Дедупликация коррелированных пробоев (одна группа = 1 голос), проверка ML Meta-Labeler и Совета Агентов.",
-        "exit_rule": "Агрегированный SL по наиболее защищённому уровню, TP 3.0R–3.5R, Ratchet +2.0R, лимит 24ч.",
+        "order_type": "Limit PostOnly",
+        "desc": "Ансамблевое голосование независимых семейств: вход только при согласии >= 2 одобренных активных стратегий на монете.",
+        "entry_rule": "Одновременный одобренный сигнал в одну сторону минимум от двух независимых семейств (Trend / Squeeze / Sweep / Mean-Rev).",
+        "filters_rule": "Голосуют только стратегии, прошедшие WFA/Demo Lab и не стоящие на паузе; вход Limit PostOnly.",
+        "exit_rule": "Агрегированный SL по наиболее защищённому уровню, TP 3.0R–3.5R, Ratchet +1.45R, лимит 24ч.",
         "target_profile": "Мульти-стратегийный консенсус · сниженная частота, повышенная селективность",
     },
     "C2_MTF_COMBO_BREAKOUT": {
@@ -150,8 +156,8 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "order_type": "Market / Chaser",
         "desc": "Мультитаймфреймовый комбо-пробой: 4h тренд + относительная сила к BTC + позиция относительно VWAP + 8h пробой.",
         "entry_rule": "Совпадение направления 4h-тренда, положения над/под VWAP и пробоя 8-часовой консолидации.",
-        "filters_rule": "Fresh Bar Gate (запрет входа внутри незакрытого бара), Entry Drift <= 0.35R, лимит корреляции сектора.",
-        "exit_rule": "SL по волатильности 1h, TP 2.8R, защита Ratchet +2.0R, удержание до 36ч.",
+        "filters_rule": "15-мин окно закрытия 1h-свечи, Entry Drift <= 0.35R, лимит корреляции сектора.",
+        "exit_rule": "SL по волатильности 1h, TP 2.8R, защита Ratchet +1.45R, удержание до 36ч.",
         "target_profile": "MTF-синхронизация · тестируется с фильтром свежей свечи v60",
     },
     "T3_KELTNER_TREND_4H": {
@@ -325,6 +331,8 @@ class BybitV5DirectController:
             self.engine.client.api_secret = api_secret
             self.engine.client.trade_base_url = base_url
             self.engine.client.mode = "demo" if "api-demo" in base_url else "live"
+            if isinstance(getattr(self.engine, "settings", None), dict):
+                self.engine.settings.setdefault("exchange", {})["mode"] = self.engine.client.mode
         self.ledger.environment = "demo" if "api-demo" in base_url else "mainnet"
         self._history_ts = 0.0
         self.spm.api_key = api_key
@@ -436,8 +444,9 @@ class BybitV5DirectController:
                 now=int(time.time()*1000)
                 rows=self.spm.paged_get('/v5/position/closed-pnl',{'category':'linear','limit':100,'startTime':now-7*86400000+1,'endTime':now})
                 self.ledger.put_records('closed',rows,'orderId')
+                inc_win_ms=min(7*86400000-1,max(7200000,int((time.time()-self._history_ts)*1000)+3600000)) if self._history_ts>0 else (7*86400000-1)
                 for kind,path,key,limit in [('executions','/v5/execution/list','execId',100),('transactions','/v5/account/transaction-log','id',50)]:
-                    params={'category':'linear','limit':limit,'startTime':now-7*86400000+1 if self._history_ts==0 else now-3600000,'endTime':now}
+                    params={'category':'linear','limit':limit,'startTime':now-inc_win_ms,'endTime':now}
                     if kind=='transactions':params.update(accountType='UNIFIED',currency='USDT')
                     self.ledger.put_records(kind,self.spm.paged_get(path,params),key)
                 self._history_ts=time.time()
@@ -598,7 +607,8 @@ class BybitV5DirectController:
             demo_lab_cfg=self.engine.settings.get('demo_lab',{}) if isinstance(self.engine.settings,dict) else {}
             demo_lab_on=bool(demo_lab_cfg.get('enabled',False) and self.base_url=='https://api-demo.bybit.com')
             is_t1_core='T1_DONCHIAN_TSMOM' in str(strategy_id)
-            max_busy=int(demo_lab_cfg.get('max_concurrent_positions',8) or 8) if demo_lab_on else (2 if is_isolated_booster else (4 if is_t1_core else 3))
+            cfg_core_slots=int(getattr(owner,'core_max_positions',3) or 3) if owner else 3
+            max_busy=int(demo_lab_cfg.get('max_concurrent_positions',20) or 20) if demo_lab_on else (2 if is_isolated_booster else (max(4 if is_t1_core else 3,cfg_core_slots) if str(strategy_id).startswith('CORE') else 3))
             if symbol in busy or len(busy)>=max_busy:raise ValueError('Лимит позиций/заявок или повторный символ')
             midnight=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()*1000
             if isinstance(b_state,dict):
@@ -647,8 +657,9 @@ class BybitV5DirectController:
                     fr_map=getattr(owner,'funding_rates',None)
                 if not isinstance(fr_map,dict) or symbol not in fr_map or time.time()-getattr(owner,'funding_updated_at',0)>600:raise ValueError('Нет свежего фандинга: обновите скан')
                 fr_val=float(fr_map[symbol])
-                if (side=='Buy' and fr_val>0.0005) or (side=='Sell' and fr_val<-0.0005):
-                    raise ValueError('Экстремальный фандинг против стороны входа > 0.05%')
+                fr_cap=0.0006 if is_t1_core else 0.0005
+                if (side=='Buy' and fr_val>fr_cap) or (side=='Sell' and fr_val<-fr_cap):
+                    raise ValueError(f'Экстремальный фандинг против стороны входа > {fr_cap*100:.2f}%')
                 if strategy_id.startswith('BOOSTER'):
                     self._verify_booster_ws_warmup(owner, symbol, strategy_id, bbo_from_ws=bbo_from_ws, demo_lab_on=demo_lab_on)
                 try:
@@ -659,19 +670,23 @@ class BybitV5DirectController:
             else:raise ValueError('Нет подтвержденного потока рынка')
             max_dev=0.05 if order_type=='Limit' else (0.012 if (is_t1_core or demo_lab_on) else 0.003)
             if price and abs(float(price)/ref-1)>max_dev:raise ValueError('Сигнал устарел: цена изменилась')
-            ref=float(price) if order_type=='Limit' and price else ref
+            want_post_only=(order_type=='Limit') and (bool(((signal_context or {}).get('features') or {}).get('post_only')) or any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','MR1_EXTREME_FLUSH','S3_VWAP_RANGE','B1_SQUEEZE_BREAKOUT','B6_EMA_PULLBACK_TREND','C3_ENSEMBLE_VOTE_2OF3','AUTOTRADE_MOMENTUM_FUNDING')))
+            spec=self.spm.get_spec(symbol)
+            if order_type=='Limit' and price:
+                ref=float(price)
+                if want_post_only and bid>0 and ask>0:
+                    ref=min(ref,ask-float(spec['tick_size'])) if side=='Buy' else max(ref,bid+float(spec['tick_size']))
             if not (sl<ref<tp if side=='Buy' else tp<ref<sl):raise ValueError('Неверное расположение SL/TP')
             min_sl_req=0.0080 if 'S3_VWAP_RANGE' in str(strategy_id) else 0.0055
             if abs(ref-sl)/ref<min_sl_req:raise ValueError(f'Стоп-лосс уже {min_sl_req*100:.2f}%: издержки съедают R:R')
             min_rr_req=1.15 if 'S3_VWAP_RANGE' in str(strategy_id) else 1.5
             if abs(tp-ref)/abs(ref-sl)<min_rr_req:raise ValueError(f'R:R ниже {min_rr_req}')
-            spec=self.spm.get_spec(symbol)
             sl=float(self.spm.fmt_step(sl,spec['tick_size'],False));tp=float(self.spm.fmt_step(tp,spec['tick_size'],False))
             if not (sl<ref<tp if side=='Buy' else tp<ref<sl):raise ValueError('SL/TP после округления невалидны')
             risk_per_coin=abs(ref-sl)+ref*(.0011+.0015+.0028)
             c_w=float((signal_context or {}).get('cal_weight',1.0) or 1.0)
             if is_isolated_booster and b_metrics_live:
-                risk_frac=max(0.01,min(0.045,(float(b_metrics_live.get('effective_risk_pct',4.0))/100.0)*min(1.0,c_w)))
+                risk_frac=max(0.01,min(0.045,(float(b_metrics_live.get('effective_risk_pct',4.0))/100.0)*min(1.35,c_w)))
             elif strategy_id.startswith('CORE'):
                 base_core_r=0.015 if (is_t1_core or demo_lab_on) else float(self.engine.settings.get('risk',{}).get('risk_per_trade_pct',0.005) or 0.005)
                 vol_scale=max(0.35,min(1.80,float(((signal_context or {}).get('features') or {}).get('vol_scale',1.0) or 1.0))) if is_t1_core else 1.0
@@ -679,10 +694,10 @@ class BybitV5DirectController:
                 if owner and hasattr(owner,'check_autotrade_drawdown'):
                     dd_mult,dd_stop=owner.check_autotrade_drawdown(acct_bal)
                     if dd_stop and not training_mode:raise ValueError('Просадка Автотрейдинга >= 15% от пика: новые входы остановлены')
-                max_r_cap=0.027 if is_t1_core else (0.018 if demo_lab_on else 0.010)
-                risk_frac=max(0.0035,min(max_r_cap,base_core_r*vol_scale*c_w*dd_mult))
+                max_r_cap=0.027 if is_t1_core else (0.020 if demo_lab_on else 0.010)
+                risk_frac=max(0.0035,min(max_r_cap,base_core_r*vol_scale*min(1.35,c_w)*dd_mult))
             else:
-                risk_frac=0.015 if (demo_lab_on and strategy_id.startswith('BOOSTER')) else (max(0.0035,min(0.0070,0.005*c_w)) if strategy_id.startswith('BOOSTER') else 0.005)
+                risk_frac=min(0.020,0.015*min(1.35,c_w)) if (demo_lab_on and strategy_id.startswith('BOOSTER')) else (max(0.0035,min(0.0070,0.005*c_w)) if strategy_id.startswith('BOOSTER') else 0.005)
             maxqty=capital*risk_frac/risk_per_coin
             # В Demo Lab каждая стратегия рассчитывается от своих $1,000 (capital), но портфельный потолок использует баланс Demo до $50,000
             portfolio_cap_usd=min(float(demo_lab_cfg.get('portfolio_cap_usdt',50000.0) or 50000.0),acct_bal) if demo_lab_on else capital
@@ -692,11 +707,12 @@ class BybitV5DirectController:
             qty=float(self.spm.fmt_step(min(float(qty),maxqty,available_notional/ref,spec['max_qty']),spec['qty_step'],True))
             if qty<spec['min_qty'] or qty*ref<max(spec['min_notional'],24):raise ValueError('Размер после ограничения риска ниже минимума')
             totalrisk = qty * risk_per_coin + compute_portfolio_risk_usd(positions, orders, strict=True)
-            total_risk_cap=0.25 if demo_lab_on else (0.07 if is_isolated_booster else (0.06 if is_t1_core else 0.02))
+            is_sys_strat=str(strategy_id).startswith('CORE') or str(strategy_id).startswith('BOOSTER')
+            total_risk_cap=0.25 if demo_lab_on else (0.07 if is_isolated_booster else (0.06 if is_sys_strat else 0.02))
             if totalrisk>portfolio_cap_usd*total_risk_cap:raise ValueError(f'Совокупный риск выше {int(total_risk_cap*100)}%')
             if owner and (strategy_id.startswith('BOOSTER') or strategy_id.startswith('CORE')) and owner.entry_paused.is_set():raise ValueError('Вход остановлен пользователем')
             intent_id='at-'+uuid.uuid4().hex[:30]
-            hold_min=14400 if is_t1_core else (10080 if 'T3_KELTNER_TREND_4H' in str(strategy_id) else (2880 if 'T2_RS_BTC_BREAKOUT' in str(strategy_id) else (2160 if 'C2_MTF_COMBO_BREAKOUT' in str(strategy_id) else (1440 if 'C3_ENSEMBLE_VOTE_2OF3' in str(strategy_id) else (1080 if any(k in str(strategy_id) for k in ('S1_TREND_RETEST','B1_SQUEEZE_BREAKOUT','B2_DONCHIAN_INTRADAY','B7_FUNDING_SQUEEZE_MOMENTUM')) else (720 if any(k in str(strategy_id) for k in ('B5_OI_TREND_EXPANSION','B6_EMA_PULLBACK_TREND')) else (480 if any(k in str(strategy_id) for k in ('AUTOTRADE_MOMENTUM_FUNDING','B3_VWAP_MOMENTUM_IMPULSE','B4_ORB_SESSION_BREAKOUT')) else (240 if 'S3_VWAP_RANGE' in str(strategy_id) else (180 if strategy_id.startswith('BOOSTER') else 0)))))))))
+            hold_min=14400 if is_t1_core else (10080 if 'T3_KELTNER_TREND_4H' in str(strategy_id) else (2880 if 'T2_RS_BTC_BREAKOUT' in str(strategy_id) else (2160 if 'C2_MTF_COMBO_BREAKOUT' in str(strategy_id) else (1440 if 'C3_ENSEMBLE_VOTE_2OF3' in str(strategy_id) else (1080 if any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','B1_SQUEEZE_BREAKOUT','B2_DONCHIAN_INTRADAY','B7_FUNDING_SQUEEZE_MOMENTUM')) else (720 if any(k in str(strategy_id) for k in ('MR1_EXTREME_FLUSH','B5_OI_TREND_EXPANSION','B6_EMA_PULLBACK_TREND')) else (480 if any(k in str(strategy_id) for k in ('AUTOTRADE_MOMENTUM_FUNDING','B3_VWAP_MOMENTUM_IMPULSE','B4_ORB_SESSION_BREAKOUT')) else (240 if 'S3_VWAP_RANGE' in str(strategy_id) else (180 if strategy_id.startswith('BOOSTER') else 0)))))))))
             _rm=getattr(owner,'release_manifest',None)
             rel_ver=_rm.get('version',DEFAULT_RELEASE_VERSION) if isinstance(_rm,dict) else DEFAULT_RELEASE_VERSION
             sig_ctx=signal_context if isinstance(signal_context,dict) else {}
@@ -717,10 +733,13 @@ class BybitV5DirectController:
                 submitted=True
                 result=chaser.execute_chased_entry(symbol,side,qty,ref,tp,sl,leverage,split_tp,intent_id,idx)
             else:
-                want_post_only=(order_type=='Limit') and (bool(((signal_context or {}).get('features') or {}).get('post_only')) or any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S3_VWAP_RANGE','B1_SQUEEZE_BREAKOUT','AUTOTRADE_MOMENTUM_FUNDING')))
                 tif='PostOnly' if want_post_only else ('GTC' if order_type=='Limit' else 'IOC')
-                payload={'category':'linear','symbol':symbol,'side':side,'qty':str(qty),'orderType':order_type,'positionIdx':idx,'orderLinkId':intent_id,'timeInForce':tif,'stopLoss':self.spm.fmt_step(sl,spec['tick_size'],False),'takeProfit':self.spm.fmt_step(tp,spec['tick_size'],False),'tpslMode':'Full'}
-                if order_type=='Limit':payload['price']=self.spm.fmt_step(ref,spec['tick_size'],side=='Buy')
+                payload={'category':'linear','symbol':symbol,'side':side,'qty':str(qty),'orderType':order_type,'positionIdx':idx,'orderLinkId':intent_id,'timeInForce':tif,'stopLoss':self.spm.fmt_step(sl,spec['tick_size'],False),'takeProfit':self.spm.fmt_step(tp,spec['tick_size'],False),'tpslMode':'Full','slTriggerBy':'MarkPrice'}
+                if order_type=='Limit':
+                    try:
+                        payload['price']=self.spm.fmt_step(ref,spec['tick_size'],side=='Buy',round_up=(side=='Sell'))
+                    except TypeError:
+                        payload['price']=self.spm.fmt_step(ref,spec['tick_size'],side=='Buy')
                 else:
                     cap=ref*(1.0015 if side=='Buy' else .9985)
                     if not (sl<cap<tp if side=='Buy' else tp<cap<sl):raise ValueError('Лимит исполнения выходит за SL/TP')
@@ -837,7 +856,10 @@ class ControlCenterState:
         self.analytics_checkpoint_label: str = str(saved.get("analytics_checkpoint_label", "") or "")
         if "demo_lab_override" in saved and isinstance(saved.get("demo_lab_override"), bool):
             self.settings.setdefault("demo_lab", {})["enabled"] = bool(saved["demo_lab_override"])
+            self.settings.setdefault("exchange", {})["mode"] = "demo" if "api-demo" in self.bybit.base_url else "live"
             self.regime_guard.demo_lab_enabled = self._is_demo_lab_active()
+            if hasattr(self.engine, "ml_labeler"):
+                self.engine.ml_labeler._demo_lab_override = None
 
         self.manual_prefs = saved.get("manual_prefs", {
             "symbol": "BTCUSDT", "order_type": "Market", "qty": 0.02, "tp_pct": 1.6, "sl_pct": 0.8,
@@ -971,18 +993,42 @@ class ControlCenterState:
             try:
                 raw_data = json.loads(p.read_text(encoding="utf-8"))
                 samples = raw_data.get("samples", raw_data) if isinstance(raw_data, dict) else raw_data
-                if isinstance(samples, list):
+                if isinstance(samples, dict):
+                    for k, item in samples.items():
+                        if not isinstance(item, dict):
+                            continue
+                        total_n += 1
+                        s_raw = str(item.get("strategy_id") or item.get("strategy") or "").strip()
+                        if not s_raw and isinstance(k, str) and ":" in k:
+                            s_raw = k.split(":", 1)[0].strip()
+                        s_clean = normalize_strategy_id(s_raw)
+                        if s_clean and s_clean != "UNATTRIBUTED":
+                            by_s[s_clean] = by_s.get(s_clean, 0) + 1
+                elif isinstance(samples, list):
                     for item in samples:
                         if not isinstance(item, dict):
                             continue
                         total_n += 1
                         s_raw = str(item.get("strategy_id") or item.get("strategy") or "").strip()
-                        s_clean = s_raw.split(":", 1)[1].strip() if ":" in s_raw else s_raw
-                        if s_clean:
+                        s_clean = normalize_strategy_id(s_raw)
+                        if s_clean and s_clean != "UNATTRIBUTED":
                             by_s[s_clean] = by_s.get(s_clean, 0) + 1
             except Exception:
                 pass
-        out = {"total_samples": total_n, "min_required_per_strategy": 20, "by_strategy": by_s}
+        live_cached = getattr(self, "_live_metrics_cache", None)
+        if isinstance(live_cached, dict):
+            for sid_l, sm_l in (live_cached.get("strategies") or {}).items():
+                if isinstance(sm_l, dict):
+                    tr_n = int(sm_l.get("trades", 0) or 0)
+                    if tr_n > by_s.get(sid_l, 0):
+                        by_s[sid_l] = tr_n
+        total_n = max(total_n, sum(by_s.values()))
+        out = {
+            "total_samples": total_n,
+            "min_required_per_strategy": 20,
+            "full_platt_samples": 100,
+            "by_strategy": by_s,
+        }
         self._ml_samples_cache = out
         self._ml_samples_ts = now_t
         return out
@@ -1450,8 +1496,7 @@ class ControlCenterState:
             intent = ctrl.ledger.active_intent(sym, side, size_str)
             plan = (intent or {}).get("exit_plan", {})
             strat_s = str(p.get("strategy_id") or "")
-            hold = plan.get(
-                "max_hold_minutes",
+            fallback_hold = (
                 14400 if "T1_DONCHIAN_TSMOM" in strat_s else (
                     10080 if "T3_KELTNER_TREND_4H" in strat_s else (
                         2880 if "T2_RS_BTC_BREAKOUT" in strat_s else (
@@ -1468,8 +1513,9 @@ class ControlCenterState:
                             )
                         )
                     )
-                ),
+                )
             )
+            hold = int(plan.get("max_hold_minutes") or 0) or fallback_hold
             if hold and p.get("opened_ms") and (time.time() * 1000 - p["opened_ms"]) >= hold * 60000:
                 pending = [o for o in open_orders if self._is_active_market_close_order(o, sym)]
                 if not pending:
@@ -1704,19 +1750,57 @@ class ControlCenterState:
             booster_enabled=self.autopilot_booster_enabled,
             core_enabled=self.autopilot_core_enabled,
             any_enabled=self.autopilot_booster_enabled or self.autopilot_core_enabled,
+            interval_sec=self.autopilot_interval_sec,
             booster_cycles_done=self.booster_cycles_done,
             core_cycles_done=self.core_cycles_done,
             next_in_sec=max(0, int(self.autopilot_interval_sec - (time.time() - self._last_auto_ts))),
         )
+        st_cfg = result.setdefault('settings', {})
+        st_cfg.update(
+            max_leverage=getattr(self, "max_leverage", st_cfg.get("max_leverage", 3)),
+            core_max_positions=getattr(self, "core_max_positions", st_cfg.get("core_max_positions", 4)),
+            core_min_prob_pct=getattr(self, "core_min_prob_pct", st_cfg.get("core_min_prob_pct", 58.0)),
+            sound_alerts_enabled=getattr(self, "sound_alerts_enabled", st_cfg.get("sound_alerts_enabled", True)),
+            demo_lab_enabled=self._is_demo_lab_active() if hasattr(self, "bybit") else bool((getattr(self, "settings", {}) or {}).get("demo_lab", {}).get("enabled", False)),
+            demo_lab_configured=bool((getattr(self, "settings", {}) or {}).get("demo_lab", {}).get("enabled", False)),
+            demo_lab_strategies=list(((getattr(self, "settings", {}) or {}).get("demo_lab") or {}).get("admit_experimental_strategies") or st_cfg.get("demo_lab_strategies") or []),
+            paused_strategies=list(getattr(self, "paused_strategies", []) or []),
+        )
+        if hasattr(self, "smart_guard_enabled") and hasattr(self, "bybit"):
+            result['smart_guard'] = {
+                "enabled": self.smart_guard_enabled,
+                "split_tp_enabled": getattr(self, "split_tp_enabled", True),
+                "breakeven_trigger_pct": getattr(self.bybit.spm, "breakeven_trigger_pct", 0.55),
+                "trailing_step_pct": getattr(self.bybit.spm, "trailing_step_pct", 0.40),
+            }
+        if hasattr(self, "regime_guard"):
+            result['regime_guard_config'] = {
+                "enabled": getattr(self.regime_guard, "enabled", True),
+                "max_same_sector": getattr(self.regime_guard, "max_same_sector", 1),
+                "max_same_direction_total": getattr(self.regime_guard, "max_same_direction_total", 2),
+                "time_stop_enabled": getattr(self.regime_guard, "time_stop_enabled", True),
+                "time_stop_minutes": getattr(self.regime_guard, "time_stop_minutes", 45),
+                "time_stop_band_pct": getattr(self.regime_guard, "time_stop_band_pct", 0.25),
+            }
+        if hasattr(self, "limit_chaser") and hasattr(self.limit_chaser, "get_summary"):
+            result['limit_chaser'] = self.limit_chaser.get_summary()
+        if hasattr(self, "ml_calibrator") and hasattr(self.ml_calibrator, "get_summary"):
+            result['ml_calibration'] = self.ml_calibrator.get_summary()
+        if hasattr(self, "x_radar") and hasattr(self.x_radar, "get_summary"):
+            result['x_news'] = self.x_radar.get_summary()
         result['logs'] = self._get_logs_copy()
+        req_p = str(period or "all").strip().lower()
         norm_p, since_ms = self.resolve_period_since_ms(period)
         rel_ver = getattr(self, "release_manifest", {}).get("version", DEFAULT_RELEASE_VERSION)
+        cp_ms_cur = int(getattr(self, "analytics_checkpoint_ms", 0) or 0)
         result['analytics_meta'] = {
             "period": norm_p,
+            "requested_period": req_p,
+            "checkpoint_unset": bool(req_p == "checkpoint" and cp_ms_cur <= 0),
             "since_ms": since_ms,
             "release_version": rel_ver,
             "release_built_ms": int(getattr(self, "release_built_ms", 0) or 0),
-            "checkpoint_ms": int(getattr(self, "analytics_checkpoint_ms", 0) or 0),
+            "checkpoint_ms": cp_ms_cur,
             "checkpoint_label": str(getattr(self, "analytics_checkpoint_label", "") or ""),
         }
         result.setdefault("strategy_catalog", STRATEGY_CATALOG)
@@ -1815,10 +1899,17 @@ class ControlCenterState:
             btc_reg = self.regime_guard.update_btc_regime(ws_sum)
             news_sum = self.x_radar.get_summary() if hasattr(self.x_radar, "get_summary") else {}
 
-            scan_res = self.engine.scan_market(auto_execute_demo=False, fetch_live_account_state=False)
+            paused_for_shadow = set(getattr(self, "paused_strategies", []) or [])
+            try:
+                scan_res = self.engine.scan_market(
+                    auto_execute_demo=False,
+                    fetch_live_account_state=False,
+                    paused_strategies=paused_for_shadow,
+                )
+            except TypeError:
+                scan_res = self.engine.scan_market(auto_execute_demo=False, fetch_live_account_state=False)
             if hasattr(self, "strategy_funnel"):
                 self.strategy_funnel.record_scan(scan_res.get("strategy_diagnostics") or {})
-            paused_for_shadow = set(getattr(self, "paused_strategies", []) or [])
             if hasattr(self, "shadow_engine"):
                 try:
                     bbo_now = self._live_bbo_map()
@@ -1868,14 +1959,16 @@ class ControlCenterState:
                     n_mod = self.x_radar.get_coin_modifier(sig.get("symbol", ""), sig["direction"])
                     raw_p = float(sig.get("ml_win_probability", 0.5) or 0.5)
                     news_prob_delta = -0.08 if float(n_mod.get("score_bonus", 0) or 0) < 0 else 0.0
-                    adj_p = max(0.05, min(0.99, raw_p + news_prob_delta))
+                    cal_prob_delta = float(mod.get("prob_adj", 0.0) or 0.0)
+                    adj_p = max(0.05, min(0.99, raw_p + news_prob_delta + cal_prob_delta))
                     sig["ml_win_probability"] = round(adj_p, 4)
                     sig["news_tag"] = n_mod.get("tag", "")
-                    sig["cal_weight"] = mod.get("weight", 1.0)
+                    w_cal = max(0.30, min(1.35, float(mod.get("weight", 1.0) or 1.0)))
+                    sig["cal_weight"] = w_cal
                     sig["cal_status"] = mod.get("status", "ACTIVE")
                     sig["cal_badge"] = mod.get("badge", "")
                     base_coins = float(sig.get("position_qty", 0) or 0)
-                    sig["position_size_coins"] = round(base_coins * min(1.0, mod["weight"]), 8)
+                    sig["position_size_coins"] = round(base_coins * w_cal, 8)
                     sig["take_profit"] = sig.get("take_profit_2") or sig.get("take_profit_1")
             order_type = self.settings.get("execution", {}).get("order_type", "Market")
 
@@ -1906,22 +1999,44 @@ class ControlCenterState:
                 except Exception:
                     pass
 
+            def _open_entry_orders(ctrl_obj: Any) -> List[Dict[str, Any]]:
+                fn = getattr(ctrl_obj, "get_open_orders", None)
+                if not callable(fn):
+                    return []
+                try:
+                    return [o for o in (fn() or []) if not is_protective_order(o)]
+                except Exception:
+                    return []
+
+            core_entry_orders = _open_entry_orders(self.bybit)
+            booster_entry_orders = _open_entry_orders(b_ctrl_default) if b_ctrl_default is not self.bybit else core_entry_orders
             approved_list = list(scan_res.get("approved_signals") or [])
-            booster_pos = [p for p in positions if str(p.get("strategy_id", "")).startswith("BOOSTER:")]
+            booster_pos = [p for p in (b_pos_m if b_ctrl_default is not self.bybit else positions) if str(p.get("strategy_id", "")).startswith("BOOSTER:")]
             b_max_pos = int((b_metrics or {}).get("max_positions", 2) or 2)
             max_b_slots = max(b_max_pos, 12) if demo_lab_active else b_max_pos
-            booster_slots = max(0, max_b_slots - len(booster_pos))
+            b_busy_extra = len(booster_entry_orders) if b_ctrl_default is not self.bybit else 0
+            booster_slots = max(0, max_b_slots - len(booster_pos) - b_busy_extra)
             eff_core_max = max(self.core_max_positions, 8) if demo_lab_active else self.core_max_positions
-            core_slots = max(0, eff_core_max - len([p for p in positions if str(p.get("strategy_id", "")).startswith("CORE:")]))
+            core_pos_only = [p for p in (self.bybit.get_positions() if b_ctrl_default is not self.bybit else positions) if str(p.get("strategy_id", "")).startswith("CORE:")]
+            c_busy_extra = len(core_entry_orders) if b_ctrl_default is not self.bybit else 0
+            core_slots = max(0, eff_core_max - len(core_pos_only) - c_busy_extra)
             min_prob = self.core_min_prob_pct / 100.0
             booster_cb_blocked = bool((b_metrics or {}).get("circuit_breaker_tripped", False) and not (demo_lab_active and demo_lab_cfg_run.get("disable_daily_stops_on_demo", False)))
             if trade_booster and self.booster.state.get("enabled", True) and not self.entry_paused.is_set() and booster_cb_blocked:
                 self.add_log("🛑 [Разгон $1k→$10k] Сработал дневной стоп-кран или стоп цикла. Входы разгона приостановлены.")
 
+            seen_bars: Dict[Tuple[str, str, str], int] = getattr(self, "_seen_bar_signals", None)
+            if not isinstance(seen_bars, dict):
+                seen_bars = {}
+                self._seen_bar_signals = seen_bars
             paused_strat_set = set(getattr(self, "paused_strategies", []) or [])
             for s in approved_list:
                 s_id_cur = str(s.get("strategy_id") or "")
                 is_b_strat = s_id_cur in booster_strat_ids
+                bar_ts_cur = int(((s.get("features") or {}).get("bar_ts_ms", 0)) or 0)
+                dedup_key = (s_id_cur, str(s.get("symbol") or ""), str(s.get("side") or ""))
+                if (trade_booster if is_b_strat else trade_core) and bar_ts_cur > 0 and seen_bars.get(dedup_key) == bar_ts_cur:
+                    continue
                 if s_id_cur in paused_strat_set:
                     _log_demo_decision(b_ctrl_default if is_b_strat else self.bybit, s, "BOOSTER" if is_b_strat else "CORE", "SKIPPED", "Стратегия на паузе (UI)")
                     if hasattr(self, "strategy_funnel"):
@@ -1945,6 +2060,7 @@ class ControlCenterState:
                     else:
                         exec_queue.append(("BOOSTER", s))
                 else:
+                    req_core_prob = 0.50 if s_id_cur == "T1_DONCHIAN_TSMOM" else (0.60 if s_id_cur in ("S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING") else min_prob)
                     if not trade_core:
                         _log_demo_decision(self.bybit, s, "CORE", "SKIPPED", "Автотрейдинг Core выключен или скан без торговли")
                     elif self.entry_paused.is_set():
@@ -1955,9 +2071,9 @@ class ControlCenterState:
                         _log_demo_decision(self.bybit, s, "CORE", "SKIPPED", "Отклонён ML/Debate фильтром")
                     elif not (
                         ((s.get("features") or {}).get("ml_calibration_status") in ("WARMING_UP", "DEMO_LAB_EXPERIMENTAL"))
-                        or float(s.get("ml_win_probability", 0) or 0) >= (0.60 if s.get("strategy_id") in ("S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING") else min_prob)
+                        or float(s.get("ml_win_probability", 0) or 0) >= req_core_prob
                     ):
-                        _log_demo_decision(self.bybit, s, "CORE", "SKIPPED", f"Оценка ML ниже порога {self.core_min_prob_pct:.1f}%")
+                        _log_demo_decision(self.bybit, s, "CORE", "SKIPPED", f"Оценка ML ниже порога {req_core_prob*100:.1f}%")
                     elif core_slots <= 0:
                         _log_demo_decision(self.bybit, s, "CORE", "SKIPPED", f"Нет свободных слотов Core (лимит {eff_core_max})")
                     else:
@@ -1986,10 +2102,11 @@ class ControlCenterState:
                                 self.strategy_funnel.record_guard_block(strat_code, cd_msg)
                             self.add_log("⏳ [Кулдаун после стопа] Пропуск " + sig["symbol"] + ": еще " + str(cd_left) + " мин")
                             continue
+                    b_guard_pos = (list(b_ctrl.get_positions()) + list(_open_entry_orders(b_ctrl))) if b_ctrl is not self.bybit else (list(positions) + list(core_entry_orders))
                     try:
-                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, positions, ws_sum, strategy_id="BOOSTER:" + strat_code)
+                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, b_guard_pos, ws_sum, strategy_id="BOOSTER:" + strat_code)
                     except TypeError:
-                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, positions, ws_sum)
+                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, b_guard_pos, ws_sum)
                     n_mod = self.x_radar.get_coin_modifier(sig["symbol"], "LONG" if side == "Buy" else "SHORT")
                     if not allowed or not n_mod["allowed"]:
                         why_b = guard_msg if not allowed else str(n_mod.get("reason", "X/News"))
@@ -2014,10 +2131,14 @@ class ControlCenterState:
                             self.strategy_funnel.record_guard_block(strat_code, str(r.get("retMsg", "Ошибка биржи")))
                     if r.get("ok"):
                         _log_demo_decision(b_ctrl, sig, "BOOSTER", "SUBMITTED", "", intent_id=str(r.get("intent_id") or ""))
+                        b_bar_ts = int(((sig.get("features") or {}).get("bar_ts_ms", 0)) or 0)
+                        if b_bar_ts > 0:
+                            seen_bars[(strat_code, str(sig["symbol"]), str(side))] = b_bar_ts
                         if hasattr(self, "strategy_funnel"):
                             self.strategy_funnel.record_submit(strat_code)
                         booster_slots -= 1
                         positions = self._get_all_positions()
+                        core_entry_orders = _open_entry_orders(self.bybit)
                         self.mark_position_source(sig["symbol"], "🚀 Booster A+")
                         self.booster.register_booster_symbol(sig["symbol"])
                         self.ml_calibrator.register_entry(sig["symbol"], strat_code)
@@ -2029,10 +2150,11 @@ class ControlCenterState:
                     side = sig["side"]
                     if side not in ("Buy", "Sell"): raise ValueError("Invalid signal side")
                     core_strat_id = str(sig.get("strategy_id", "UNKNOWN"))
+                    c_guard_pos = (list(self.bybit.get_positions()) + list(_open_entry_orders(self.bybit))) if b_ctrl_default is not self.bybit else (list(positions) + list(core_entry_orders))
                     try:
-                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, positions, ws_sum, strategy_id="CORE:" + core_strat_id)
+                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, c_guard_pos, ws_sum, strategy_id="CORE:" + core_strat_id)
                     except TypeError:
-                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, positions, ws_sum)
+                        allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, c_guard_pos, ws_sum)
                     n_mod = self.x_radar.get_coin_modifier(sig["symbol"], sig.get("direction", sig.get("side", "LONG")))
                     if not allowed or not n_mod["allowed"]:
                         why = guard_msg if not allowed else n_mod["reason"]
@@ -2055,10 +2177,14 @@ class ControlCenterState:
                         self.add_log("Вход Core отклонён: " + str(r.get("retMsg")))
                     if r.get("ok"):
                         _log_demo_decision(self.bybit, sig, "CORE", "SUBMITTED", "", intent_id=str(r.get("intent_id") or ""))
+                        c_bar_ts = int(((sig.get("features") or {}).get("bar_ts_ms", 0)) or 0)
+                        if c_bar_ts > 0:
+                            seen_bars[(core_strat_id, str(sig["symbol"]), str(side))] = c_bar_ts
                         if hasattr(self, "strategy_funnel"):
                             self.strategy_funnel.record_submit(core_strat_id)
                         core_slots -= 1
                         positions = self._get_all_positions()
+                        core_entry_orders = _open_entry_orders(self.bybit)
                         self.mark_position_source(sig["symbol"], "🎯 ML Core")
                         self.ml_calibrator.register_entry(sig["symbol"], str(sig.get("strategy_id") or sig.get("strategy_name", "S1_TREND_RETEST")))
                         self.add_log(
@@ -2185,14 +2311,15 @@ class ControlCenterState:
         wins = sum(1 for c in all_closed if float(c.get("closedPnl", 0) or 0) > 0)
         win_rate = round((wins / len(all_closed)) * 100.0, 1) if all_closed else 0.0
 
-        # Агрегируем закрытия новых стратегий по entry_intent_id (частичные TP1 + финал = 1 позиция)
+        # Агрегируем закрытия ТОЛЬКО активных новых стратегий по entry_intent_id (Legacy S3/B3/Squeeze изолируются в legacy_pnl)
         new_pos_pnl: Dict[str, float] = {}
         legacy_pnl = 0.0
         legacy_cnt = 0
         for c in all_closed:
             sid_c = str(c.get("strategy_id") or "UNATTRIBUTED")
+            clean_sid_c = normalize_strategy_id(sid_c)
             pnl_c = float(c.get("closedPnl", 0) or 0)
-            if sid_c in ("", "UNATTRIBUTED", "MANUAL", "LEGACY"):
+            if clean_sid_c not in LIVE_ACTIVE_STRATEGIES:
                 legacy_pnl += pnl_c
                 legacy_cnt += 1
             else:
@@ -2390,7 +2517,10 @@ class ControlCenterState:
                 demo_traces = list(full_live.get("execution_traces") or [])
             except Exception:
                 pass
-        demo_closed_chron = [t for t in reversed(demo_traces) if t.get("closed_pnl_usd") is not None]
+        demo_closed_chron = sorted(
+            [t for t in demo_traces if t.get("status") == "CLOSED" and t.get("closed_pnl_usd") is not None],
+            key=lambda tr: (int(tr.get("closed_ms") or tr.get("opened_ms") or 0), int(tr.get("opened_ms") or 0)),
+        )
         demo_curve = [1000.0]
         for t in demo_closed_chron:
             demo_curve.append(round(demo_curve[-1] + float(t.get("closed_pnl_usd") or 0.0), 2))
@@ -2417,8 +2547,10 @@ class ControlCenterState:
                 continue
             er = str(tr.get("exit_reason") or "").upper()
             pnl_tr = float(tr.get("closed_pnl_usd") or 0.0)
-            if er == "SL" and pnl_tr > 0:
+            if er in ("SL", "TRAILING") and pnl_tr > 0:
                 demo_exit_counts["RATCHET_BE"] += 1
+            elif er == "TRAILING":
+                demo_exit_counts["SL"] += 1
             elif er in ("TP", "SL", "TIME_STOP"):
                 demo_exit_counts[er] += 1
             else:
@@ -2534,14 +2666,16 @@ class KairosSessionAuth:
         return self._safe_eq(str(pw or ""), self.password)
 
     def _client_ip(self, environ: Dict[str, Any]) -> str:
+        remote_ip = str(environ.get("REMOTE_ADDR", "127.0.0.1") or "127.0.0.1").strip()
+        if remote_ip not in ("127.0.0.1", "::1", "localhost"):
+            return remote_ip
         real_ip = str(environ.get("HTTP_X_REAL_IP", "") or "").strip()
         if real_ip:
             return real_ip
         fwd_raw = str(environ.get("HTTP_X_FORWARDED_FOR", "") or "").strip()
         if fwd_raw:
-            # Берём последний IP, дописанный доверенным reverse-proxy, чтобы исключить спуфинг первого элемента
             return fwd_raw.split(",")[-1].strip()
-        return str(environ.get("REMOTE_ADDR", "127.0.0.1") or "127.0.0.1")
+        return remote_ip
 
     def is_rate_limited(self, environ: Dict[str, Any]) -> bool:
         ip = self._client_ip(environ)
@@ -2777,7 +2911,7 @@ def create_wsgi_app(state: ControlCenterState):
                 ttl_s = max(3600, ttl_h * 3600)
                 tok = auth.issue_token(u_in or "local", ttl_s)
                 nxt = str(data.get("next", "/") or "/")
-                if not nxt.startswith("/") or nxt.startswith("//"):
+                if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
                     nxt = "/"
                 cookie_hdr = auth.build_cookie_header(tok, ttl_s, environ)
                 payload = json.dumps({"ok": True, "redirect": nxt}, ensure_ascii=False).encode("utf-8")
@@ -2873,7 +3007,8 @@ def create_wsgi_app(state: ControlCenterState):
                     state.ml_calibrator.set_enabled(bool(data.get("enabled", True)), float(data.get("base_threshold_pct", state.core_min_prob_pct)))
                     state.add_log("🧠 Режим автокалибровки ML по Closed PnL: " + ("ВКЛ" if data.get("enabled") else "ВЫКЛ"))
                 cal_res = state.ml_calibrator.calibrate_from_closed_pnl(state._get_all_closed_pnl())
-                state.core_min_prob_pct = float(cal_res.get("recommended_ml_threshold_pct", state.core_min_prob_pct))
+                if state.ml_calibrator.state.get("enabled", True):
+                    state.core_min_prob_pct = float(cal_res.get("recommended_ml_threshold_pct", state.core_min_prob_pct))
                 state.save_persisted_state()
                 state.add_log("🧠 Выполнена перекалибровка весов стратегий по Closed PnL (порог ML: " + str(state.core_min_prob_pct) + "%).")
                 resp = {"ok": True, "calibration": cal_res}
@@ -2899,6 +3034,8 @@ def create_wsgi_app(state: ControlCenterState):
                     state.core_max_positions = int(data.get("core_max_positions", 3) or 3)
                 if "core_min_prob_pct" in data:
                     state.core_min_prob_pct = float(data.get("core_min_prob_pct", 58.0) or 58.0)
+                    if hasattr(state, "ml_calibrator") and isinstance(getattr(state.ml_calibrator, "state", None), dict):
+                        state.ml_calibrator.state["base_ml_threshold_pct"] = state.core_min_prob_pct
 
                 guard_blocked, guard_block_reason = (
                     state.is_guard_pause_blocking()
@@ -2978,6 +3115,10 @@ def create_wsgi_app(state: ControlCenterState):
                     d_cfg = state.settings.setdefault("demo_lab", {})
                     new_dl = not bool(d_cfg.get("enabled", False))
                     d_cfg["enabled"] = new_dl
+                    if hasattr(state, "bybit"):
+                        state.settings.setdefault("exchange", {})["mode"] = "demo" if "api-demo" in state.bybit.base_url else "live"
+                    if hasattr(state, "engine") and hasattr(state.engine, "ml_labeler"):
+                        state.engine.ml_labeler._demo_lab_override = None
                     state.regime_guard.demo_lab_enabled = state._is_demo_lab_active()
                     ret_msg = "Режим Demo Lab " + ("ВКЛЮЧЕН (допуск экспериментальных стратегий на Demo)" if new_dl else "ВЫКЛЮЧЕН (только WFA PASSED)")
                     state.add_log("🧪 " + ret_msg)
@@ -3026,7 +3167,7 @@ def create_wsgi_app(state: ControlCenterState):
                     state.refresh_booster_snapshot()
                     state.add_log("🔓 Дневной стоп-кран (-3%), счётчик дневных входов и кулдауны монет сняты! Торговля продолжается с текущим балансом.")
                 elif "training_mode" in data:
-                    t_on = not bool(state.booster.state.get("training_unlimited_mode", False))
+                    t_on = bool(data["training_mode"]) if isinstance(data.get("training_mode"), bool) else not bool(state.booster.state.get("training_unlimited_mode", False))
                     state.booster.toggle_training_mode(t_on)
                     if t_on:
                         for ctrl in state._active_controllers():
@@ -3087,6 +3228,8 @@ def create_wsgi_app(state: ControlCenterState):
                     state.core_max_positions = int(data.get("core_max_positions", 3) or 3)
                 if "core_min_prob_pct" in data:
                     state.core_min_prob_pct = float(data.get("core_min_prob_pct", 58.0) or 58.0)
+                    if hasattr(state, "ml_calibrator") and isinstance(getattr(state.ml_calibrator, "state", None), dict):
+                        state.ml_calibrator.state["base_ml_threshold_pct"] = state.core_min_prob_pct
                 if "btc_guard_enabled" in data:
                     state.regime_guard.enabled = bool(data.get("btc_guard_enabled", True))
                 if "max_same_sector" in data:

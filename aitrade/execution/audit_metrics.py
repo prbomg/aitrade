@@ -405,6 +405,8 @@ def compute_live_strategy_metrics(
                         st_ex = str(ex.get("stopOrderType") or "").lower()
                         if "take" in st_ex or "profit" in st_ex:
                             exit_reason = "TP"
+                        elif "trail" in st_ex:
+                            exit_reason = "TRAILING"
                         elif "stop" in st_ex:
                             exit_reason = "SL"
             if c_rows and not exit_reason:
@@ -478,6 +480,7 @@ def compute_live_strategy_metrics(
                     "realized_r": realized_r,
                     "hold_hours": hold_hours,
                     "opened_ms": opened_ms,
+                    "closed_ms": closed_ms,
                     "opened_at_utc": _fmt_utc_ms(opened_ms),
                     "closed_at_utc": _fmt_utc_ms(closed_ms),
                 }
@@ -485,7 +488,7 @@ def compute_live_strategy_metrics(
 
     traces.sort(key=lambda t: int(t.get("opened_ms") or 0), reverse=True)
 
-    # Агрегируем раздельные метрики по каждой целевой стратегии
+    # Агрегируем раздельные метрики по каждой целевой стратегии (группируя частичные закрытия одной позиции по entry_intent_id)
     by_strategy: Dict[str, Dict[str, Any]] = {}
     agg_strategies = (
         list(target_strategies)
@@ -494,7 +497,22 @@ def compute_live_strategy_metrics(
     )
     for s_id in agg_strategies:
         c_rows = sorted(closed_by_strat.get(s_id, []), key=lambda r: int(r.get("updatedTime") or 0))
-        pnls = [float(r.get("closedPnl") or 0.0) for r in c_rows if abs(float(r.get("closedPnl") or 0.0)) > 1e-9]
+        grouped_pnls: List[float] = []
+        intent_pnl_idx: Dict[str, int] = {}
+        for r in c_rows:
+            p_raw = float(r.get("closedPnl") or 0.0)
+            if abs(p_raw) <= 1e-9:
+                continue
+            r_iid = str(r.get("entry_intent_id") or "").strip()
+            if r_iid:
+                if r_iid not in intent_pnl_idx:
+                    intent_pnl_idx[r_iid] = len(grouped_pnls)
+                    grouped_pnls.append(p_raw)
+                else:
+                    grouped_pnls[intent_pnl_idx[r_iid]] += p_raw
+            else:
+                grouped_pnls.append(p_raw)
+        pnls = [p for p in grouped_pnls if abs(p) > 1e-9]
         wins = [p for p in pnls if p > 0]
         losses = [p for p in pnls if p < 0]
         gp = sum(wins)
@@ -536,10 +554,10 @@ def compute_live_strategy_metrics(
             "sparkline": sp_curve,
         }
 
-    # Портфельная кривая новых стратегий Demo + срез по монетам и причинам выходов
+    # Портфельная кривая новых стратегий Demo (строго по времени закрытия closed_ms) + срез по монетам и причинам выходов
     all_closed_chron = sorted(
         [t for t in traces if t.get("status") == "CLOSED" and t.get("closed_pnl_usd") is not None],
-        key=lambda x: int(x.get("opened_ms") or 0),
+        key=lambda x: (int(x.get("closed_ms") or x.get("opened_ms") or 0), int(x.get("opened_ms") or 0)),
     )
     demo_port_curve = [1000.0]
     demo_exit_totals = {"TP": 0, "RATCHET_BE": 0, "TIME_STOP": 0, "SL": 0, "OTHER": 0}
@@ -548,8 +566,10 @@ def compute_live_strategy_metrics(
         pv = float(tr.get("closed_pnl_usd") or 0.0)
         demo_port_curve.append(round(demo_port_curve[-1] + pv, 2))
         er = str(tr.get("exit_reason") or "").upper()
-        if er == "SL" and pv > 0:
+        if er in ("SL", "TRAILING") and pv > 0:
             demo_exit_totals["RATCHET_BE"] += 1
+        elif er == "TRAILING":
+            demo_exit_totals["SL"] += 1
         elif er in ("TP", "TIME_STOP", "SL"):
             demo_exit_totals[er] += 1
         else:

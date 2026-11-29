@@ -242,20 +242,33 @@ class LiveShadowEngine:
                 # Для выхода из Long продаём по bid; для выхода из Short покупаем по ask
                 exit_mkt = bid if side == "Buy" else ask
                 # Asymmetric Ratchet Protection 1:1 с SmartPositionManager:
-                # при достижении +1.45R (интрадей) / +2.0R (4h) подтягиваем SL в BE+0.15R
+                # 1) при +1.45R (интрадей) / +2.0R (4h) подтягиваем SL в BE+0.20R;
+                # 2) при +2.2R (интрадей) / +3.0R (4h) активируем широкий ступенчатый трейлинг стопа.
                 init_sl_dist = (risk_usd / qty) if qty > 1e-12 else abs(entry_px - sl_px)
                 is_4h_sw = any(k in str(strat_id or "") for k in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"))
                 ratchet_r = 2.0 if is_4h_sw else 1.45
+                trail_r = 3.0 if is_4h_sw else 2.2
                 if init_sl_dist > 1e-9 and str(strat_id or "") != "S3_VWAP_RANGE":
                     lock_dist = max(entry_px * 0.0020, 0.20 * init_sl_dist)
-                    if side == "Buy" and exit_mkt >= entry_px + ratchet_r * init_sl_dist and sl_px < entry_px:
-                        new_sl = entry_px + lock_dist
-                        sl_px = new_sl
-                        conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
-                    elif side == "Sell" and exit_mkt <= entry_px - ratchet_r * init_sl_dist and sl_px > entry_px:
-                        new_sl = entry_px - lock_dist
-                        sl_px = new_sl
-                        conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
+                    trail_dist = max(entry_px * (0.025 if is_4h_sw else 0.014), 1.4 * init_sl_dist)
+                    if side == "Buy":
+                        new_sl = sl_px
+                        if exit_mkt >= entry_px + ratchet_r * init_sl_dist and new_sl < entry_px:
+                            new_sl = max(new_sl, entry_px + lock_dist)
+                        if exit_mkt >= entry_px + trail_r * init_sl_dist:
+                            new_sl = max(new_sl, exit_mkt - trail_dist)
+                        if new_sl > sl_px + 1e-9:
+                            sl_px = new_sl
+                            conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
+                    elif side == "Sell":
+                        new_sl = sl_px
+                        if exit_mkt <= entry_px - ratchet_r * init_sl_dist and new_sl > entry_px:
+                            new_sl = min(new_sl, entry_px - lock_dist)
+                        if exit_mkt <= entry_px - trail_r * init_sl_dist:
+                            new_sl = min(new_sl, exit_mkt + trail_dist)
+                        if new_sl < sl_px - 1e-9:
+                            sl_px = new_sl
+                            conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
                 reason = ""
                 exit_px = 0.0
                 if side == "Buy":
@@ -388,7 +401,9 @@ class LiveShadowEngine:
                     "entry_px": round(e_px, 6),
                     "exit_px": round(x_px, 6),
                     "pnl_usd": round(pnl, 2),
+                    "pnl_raw": float(pnl),
                     "realized_r": round(r_mult, 2),
+                    "r_raw": float(r_mult),
                     "exit_reason": reason,
                     "closed_at": datetime.datetime.fromtimestamp(c_ts, tz=datetime.timezone.utc).strftime("%m-%d %H:%M"),
                 }
@@ -416,8 +431,8 @@ class LiveShadowEngine:
             closed_by_strat: Dict[str, Dict[str, Any]] = {}
             for c in closed_list:
                 s_id = str(c.get("strategy_id") or "")
-                pnl = float(c.get("pnl_usd") or 0.0)
-                r_mult = float(c.get("realized_r") or 0.0)
+                pnl = float(c.get("pnl_raw", c.get("pnl_usd")) or 0.0)
+                r_mult = float(c.get("r_raw", c.get("realized_r")) or 0.0)
                 o_ts_c = float(c.get("opened_ts") or 0.0)
                 c_ts_c = float(c.get("closed_ts") or 0.0)
                 st = closed_by_strat.setdefault(
