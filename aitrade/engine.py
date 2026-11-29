@@ -449,7 +449,8 @@ class AITradeCombineEngine:
                         if t3_sig is not None:
                             sym_signals.append(t3_sig)
 
-                    if active_coin and len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
+                    slow_booster_majors = {"BTCUSDT", "ETHUSDT", "LTCUSDT"}
+                    if active_coin and sym not in slow_booster_majors and len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
                         diag["B6_EMA_PULLBACK_TREND"]["eligible_window"] = True
                         diag["B6_EMA_PULLBACK_TREND"]["pairs_checked"] += 1
                         b6_sig = generate_ema_pullback_signal(
@@ -463,13 +464,14 @@ class AITradeCombineEngine:
                 if ctx.screener.spread_pct <= 0.15 and len(ctx.candles_15m) >= 40:
                     ref_px_15 = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
 
-                    if is_in_orb_session_window(int(ctx.candles_15m[-1].timestamp)):
+                    if sym not in {"BTCUSDT", "ETHUSDT", "LTCUSDT"} and is_in_orb_session_window(int(ctx.candles_15m[-1].timestamp)):
                         diag["B4_ORB_SESSION_BREAKOUT"]["eligible_window"] = True
                         diag["B4_ORB_SESSION_BREAKOUT"]["pairs_checked"] += 1
                         b4_sig = generate_orb_session_signal(
                             sym, ctx.candles_15m,
                             rvol=float(ctx.screener.rvol or 1.0), funding_rate=float(ctx.screener.funding_rate or 0.0),
                             reference_open_px=ref_px_15,
+                            bars_1h=ctx.candles_1h,
                         )
                         if b4_sig is not None:
                             sym_signals.append(b4_sig)

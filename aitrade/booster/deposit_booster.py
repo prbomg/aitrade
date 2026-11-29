@@ -44,6 +44,8 @@ class DepositBoosterManager:
             "auto_pyramid": False,
             "strict_isolation": True,
             "isolated_subaccount": bool(isolated_subaccount),
+            "virtual_compounding_enabled": False,
+            "virtual_risk_pct": 2.8,
             "training_unlimited_mode": False,
             "cooldown_minutes": 60,
             "start_equity": 1000.0,
@@ -55,13 +57,14 @@ class DepositBoosterManager:
             "high_water_mark": 1000.0,
             "active_high_water_mark": 1000.0,
             "daily_loss_limit_pct": 8.0 if isolated_subaccount else 3.0,
+            "virtual_daily_loss_limit_pct": 4.5,
             "kelly_risk_pct": 4.0,
-            "drawdown_damper_pct": 20.0,
+            "drawdown_damper_pct": 20.0 if isolated_subaccount else 15.0,
             "cycle_stop_dd_pct": 35.0,
             "vault_usd": 0.0,
             "ratchet_base_equity": 1000.0,
             "ratchet_step_mult": 1.5,
-            "ratchet_skim_pct": 0.35,
+            "ratchet_skim_pct": 0.35 if isolated_subaccount else 0.25,
             "ratchet_events": [],
             "house_money_share": 0.0,
             "booster_symbols": [],
@@ -229,15 +232,17 @@ class DepositBoosterManager:
         vault_usd = float(self.state.get("vault_usd", 0.0) or 0.0)
         gross_eq = round(start_eq + realized_total + float(self.state.get("manual_adjustment_usd", 0.0)), 2)
 
-        # Сейф-храповик (Ratchet Vault) активен в изолированном контуре Разгона
+        # Сейф-храповик (Ratchet Vault) активен в изолированном контуре ИЛИ в режиме виртуального компаундинга
+        virtual_comp = (not isolated) and bool(self.state.get("virtual_compounding_enabled", False))
+        use_vault = isolated or virtual_comp
         r_base = float(self.state.get("ratchet_base_equity", start_eq) or start_eq)
         r_mult = float(self.state.get("ratchet_step_mult", 1.5) or 1.5)
-        r_skim = float(self.state.get("ratchet_skim_pct", 0.35) or 0.35)
+        r_skim = float(self.state.get("ratchet_skim_pct", 0.25 if virtual_comp else 0.35) or 0.25)
         next_ratchet_eq = round(r_base * r_mult, 2)
 
         active_eq = round(gross_eq - vault_usd, 2)
         ratchet_triggered = False
-        if isolated and active_eq >= next_ratchet_eq and active_eq > r_base:
+        if use_vault and active_eq >= next_ratchet_eq and active_eq > r_base:
             skim = round((active_eq - r_base) * r_skim, 2)
             if skim > 0:
                 vault_usd = round(vault_usd + skim, 2)
@@ -258,7 +263,7 @@ class DepositBoosterManager:
                 self.state["ratchet_events"] = events[-20:]
                 state_dirty = True
 
-        current_eq = active_eq if isolated else gross_eq
+        current_eq = active_eq if use_vault else gross_eq
         live_eq = round(current_eq + unrealized, 2)
 
         curve = [start_eq + float(self.state.get("manual_adjustment_usd", 0.0))]
@@ -266,16 +271,16 @@ class DepositBoosterManager:
             if belongs(row):
                 curve.append(curve[-1] + float(row.get("closedPnl") or 0))
         prev_total_hwm = float(self.state.get("high_water_mark", start_eq) or start_eq)
-        total_hwm = max(max(curve), gross_eq, prev_total_hwm) if isolated else max(max(curve), current_eq)
+        total_hwm = max(max(curve), gross_eq, prev_total_hwm) if use_vault else max(max(curve), current_eq)
         prev_active_hwm = float(self.state.get("active_high_water_mark", start_eq) or start_eq)
         active_hwm = active_eq if ratchet_triggered else max(prev_active_hwm, active_eq)
-        hwm = active_hwm if isolated else total_hwm
+        hwm = active_hwm if use_vault else total_hwm
         goal_reached = (current_eq + vault_usd) >= target_eq
         campaign_complete = goal_reached and not any(belongs(p) for p in open_positions)
         if total_hwm != self.state.get("high_water_mark", start_eq):
             self.state["high_water_mark"] = total_hwm
             state_dirty = True
-        if isolated and active_hwm != self.state.get("active_high_water_mark", start_eq):
+        if use_vault and active_hwm != self.state.get("active_high_water_mark", start_eq):
             self.state["active_high_water_mark"] = active_hwm
             state_dirty = True
 
@@ -307,6 +312,24 @@ class DepositBoosterManager:
             max_positions = 2
             rec_lev = min(5, int(phase_info["max_lev"]))
             cap_model = "isolated booster subaccount; fractional Kelly + Ratchet Vault"
+        elif virtual_comp:
+            # Режим виртуального компаундинга Разгона ($1k -> $10k) на общем Demo:
+            # риск 2.8% от текущего active_eq (при просадке >= 15% от HWM режется вдвое до 1.4%), сейф 25% каждые +50%
+            v_risk_pct = max(1.5, min(3.5, float(self.state.get("virtual_risk_pct", 2.8) or 2.8)))
+            damper_dd = float(self.state.get("drawdown_damper_pct", 15.0) or 15.0)
+            cycle_stop_dd = float(self.state.get("cycle_stop_dd_pct", 35.0) or 35.0)
+            damper_active = dd_from_hwm_pct >= damper_dd
+            base_risk_pct = round(v_risk_pct * 0.5, 2) if damper_active else v_risk_pct
+            risk_capital_usd = max(0.0, current_eq)
+            effective_risk_usd = round(risk_capital_usd * (base_risk_pct / 100.0), 2)
+            effective_risk_pct = round((effective_risk_usd / max(current_eq, 1.0)) * 100.0, 2)
+            floor_usd = round(hwm * (1.0 - cycle_stop_dd / 100.0), 2)
+            near_floor = damper_active
+            daily_limit_pct = float(self.state.get("virtual_daily_loss_limit_pct", 4.5) or 4.5)
+            daily_limit_usd = round(current_eq * (daily_limit_pct / 100.0), 2)
+            max_positions = 4
+            rec_lev = 3
+            cap_model = "virtual compounding booster; dynamic equity + 25% Ratchet Vault + DD damper"
         else:
             # Консервативный режим общего счёта (обратная совместимость с safety-тестами)
             floor_usd = max(phase_info["floor"] * (start_eq / 1000.0), hwm * 0.92)
@@ -341,6 +364,7 @@ class DepositBoosterManager:
             "capital_model": cap_model,
             "exchange_isolation": isolated,
             "isolated_subaccount": isolated,
+            "virtual_compounding": virtual_comp,
             "risk_capital_usd": round(risk_capital_usd, 2),
             "vault_usd": round(vault_usd, 2),
             "next_ratchet_equity": next_ratchet_eq,

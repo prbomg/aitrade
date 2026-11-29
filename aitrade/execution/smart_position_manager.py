@@ -24,6 +24,7 @@ class SmartPositionManager:
         self._spec_lock = threading.RLock()
         self.guard_path = guard_path if guard_path is not None else (BASE_DIR / "data" / "position_guard.json")
         self.split_tp_enabled = True
+        self.maker_tp_enabled = False
         self.ledger = None
         self._spec_cache: Dict[str, Dict[str, float]] = {}
 
@@ -179,6 +180,37 @@ class SmartPositionManager:
             except Exception:
                 return {}
 
+    def place_maker_tp_limit(
+        self,
+        symbol: str,
+        side: str,
+        size: float,
+        tp_price: float,
+        position_idx: int = 0,
+        order_link_id: str = "",
+    ) -> Dict[str, Any]:
+        """Выставляет лимитный PostOnly ReduceOnly Take-Profit (0.02% Maker вместо 0.055% Taker)."""
+        spec = self.get_spec(symbol)
+        close_side = "Sell" if side == "Buy" else "Buy"
+        qty_str = self.fmt_step(size, spec["qty_step"], True)
+        if float(qty_str) < spec["min_qty"] or tp_price <= 0:
+            return {"ok": True, "skipped": True, "orderId": ""}
+        px_str = self.fmt_step(tp_price, spec["tick_size"], round_down=(close_side == "Buy"), round_up=(close_side == "Sell"))
+        body = {
+            "category": "linear",
+            "symbol": symbol,
+            "side": close_side,
+            "orderType": "Limit",
+            "qty": qty_str,
+            "price": px_str,
+            "timeInForce": "PostOnly",
+            "reduceOnly": True,
+            "positionIdx": int(position_idx),
+            "orderLinkId": order_link_id or ("mtp-" + uuid.uuid4().hex[:28]),
+        }
+        res = self.signed_post("/v5/order/create", body)
+        return {"ok": res.get("retCode") == 0, "orderId": res.get("result", {}).get("orderId", ""), "tp_price": px_str}
+
     def audit_and_protect_open_positions(self):
         with self.guard_lock:
             return self._audit_positions()
@@ -230,9 +262,41 @@ class SmartPositionManager:
                     "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3",
                 )
                 is_4h_swing = any(x in strat for x in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"))
+                is_fast_booster = any(
+                    x in strat
+                    for x in (
+                        "B1_SQUEEZE_BREAKOUT",
+                        "B4_ORB_SESSION_BREAKOUT",
+                        "B5_OI_TREND_EXPANSION",
+                        "B6_EMA_PULLBACK_TREND",
+                        "B7_FUNDING_SQUEEZE_MOMENTUM",
+                        "S1_TREND_RETEST",
+                    )
+                )
                 is_s1 = any(x in strat for x in pure_sltp_ids)
                 is_s3 = "S3_VWAP_RANGE" in strat
                 is_booster = strat.startswith("BOOSTER:") or any(x in strat for x in pure_sltp_ids)
+                if self.maker_tp_enabled and is_s1 and not record.get("maker_tp_order"):
+                    tp_full = float(p.get("takeProfit") or 0)
+                    has_open_ro_tp = any(
+                        int(o.get("positionIdx") or 0) == idx
+                        and o.get("symbol") == sym
+                        and bool(o.get("reduceOnly"))
+                        and str(o.get("orderType") or "") == "Limit"
+                        for o in orders
+                    )
+                    tp_far_enough = (tp_full > mark * 1.001) if side == "Buy" else (0 < tp_full < mark * 0.999)
+                    if tp_full > 0 and tp_far_enough and not has_open_ro_tp:
+                        mtp_link = record.setdefault("maker_tp_link", "mtp-" + uuid.uuid4().hex[:28])
+                        try:
+                            atomic_json(self.guard_path, guard)
+                            mr = self.place_maker_tp_limit(sym, side, size, tp_full, idx, mtp_link)
+                            if mr.get("orderId"):
+                                record["maker_tp_order"] = mr["orderId"]
+                                actions.append({"ok": True, "symbol": sym, "action": "MAKER_TP_LIMIT"})
+                        except ExchangeError as m_exc:
+                            if m_exc.code not in (10001, 110072, 110017):
+                                pass
                 if self.split_tp_enabled and not (is_s1 or is_s3) and not record["tp1_order"] and not record["tp1_done"]:
                     tp=float(p.get("takeProfit") or 0)
                     if tp<=0:raise ExchangeError("Нет подтверждённого TP для TP1")
@@ -256,17 +320,18 @@ class SmartPositionManager:
                 feats = ((intent.get("signal_context") or {}).get("features") or {})
                 atr15_raw=float(feats.get("atr15") or 0.0)
                 atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else float(feats.get("atr_15m_pct") or 0.0)
-                # Asymmetric Ratchet Protection для интрадей/свинг стратегий:
-                # до +1.45R (интрадей) / +2.0R (4h) позиция дышит свободно; после — перенос SL в BE+0.20R
-                # и широкий волатильностный трейлинг после +2.2R (интрадей) / +3.0R (4h).
+                # Asymmetric Ratchet Protection (v63):
+                # - Быстрый Разгон (B1/B4/B5/B6/B7/S1): +1.15R -> BE+0.15R; +1.80R -> lock +1.0R; +2.2R -> trailing.
+                # - Core интрадей: +1.45R -> BE+0.20R; +2.2R -> trailing.
+                # - 4h свинг (T1/T3): +2.0R -> BE+0.20R; +3.0R -> trailing.
                 if is_s1:
-                    ratchet_be_r = 2.0 if is_4h_swing else 1.45
+                    ratchet_be_r = 2.0 if is_4h_swing else (1.15 if is_fast_booster else 1.45)
+                    ratchet_lock1_r = 1.80 if is_fast_booster else 0.0
                     ratchet_trail_r = 3.0 if is_4h_swing else 2.2
                     if move_r >= ratchet_be_r and not be:
                         spec = self.get_spec(sym)
                         lock_frac = max(self.fee_buffer_pct, 0.0020, (risk_pct / 100.0) * 0.20)
                         be_lock_px = avg * (1.0 + lock_frac) if side == "Buy" else avg * (1.0 - lock_frac)
-                        # Защита от Bybit 10001: отправляем SL только если текущая цена строго лучше уровня переноса
                         mark_safe = (mark > be_lock_px + spec["tick_size"]) if side == "Buy" else (mark < be_lock_px - spec["tick_size"])
                         if mark_safe:
                             be_str = self.fmt_step(be_lock_px, spec["tick_size"], round_down=(side == "Buy"), round_up=(side == "Sell"))
@@ -275,9 +340,28 @@ class SmartPositionManager:
                                     "category": "linear", "symbol": sym, "stopLoss": be_str, "tpslMode": "Full", "positionIdx": int(idx)
                                 })
                                 if resp_be.get("retCode") == 0:
+                                    sl = float(be_str)
+                                    be = True
                                     actions.append({"ok": True, "symbol": sym, "action": "RATCHET_BE+0.15R"})
                             except ExchangeError as r_exc:
                                 if r_exc.code not in (10001, 34040):
+                                    raise
+                    if ratchet_lock1_r > 0 and move_r >= ratchet_lock1_r:
+                        spec = self.get_spec(sym)
+                        lock1_frac = (risk_pct / 100.0) * 1.0
+                        lock1_px = avg * (1.0 + lock1_frac) if side == "Buy" else avg * (1.0 - lock1_frac)
+                        need_upgrade = (sl < lock1_px - spec["tick_size"]) if side == "Buy" else (sl <= 0 or sl > lock1_px + spec["tick_size"])
+                        mark_safe_l1 = (mark > lock1_px + spec["tick_size"]) if side == "Buy" else (mark < lock1_px - spec["tick_size"])
+                        if need_upgrade and mark_safe_l1:
+                            l1_str = self.fmt_step(lock1_px, spec["tick_size"], round_down=(side == "Buy"), round_up=(side == "Sell"))
+                            try:
+                                resp_l1 = self.signed_post("/v5/position/trading-stop", {
+                                    "category": "linear", "symbol": sym, "stopLoss": l1_str, "tpslMode": "Full", "positionIdx": int(idx)
+                                })
+                                if resp_l1.get("retCode") == 0:
+                                    actions.append({"ok": True, "symbol": sym, "action": "RATCHET_LOCK+1.0R"})
+                            except ExchangeError as l1_exc:
+                                if l1_exc.code not in (10001, 34040):
                                     raise
                     if move_r >= ratchet_trail_r and float(p.get("trailingStop") or 0) <= 0:
                         trail_step = max(2.5, 2.2 * atr15_pct) if is_4h_swing else max(1.4, 1.8 * atr15_pct)

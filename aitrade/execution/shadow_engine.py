@@ -241,12 +241,24 @@ class LiveShadowEngine:
                     continue
                 # Для выхода из Long продаём по bid; для выхода из Short покупаем по ask
                 exit_mkt = bid if side == "Buy" else ask
-                # Asymmetric Ratchet Protection 1:1 с SmartPositionManager:
-                # 1) при +1.45R (интрадей) / +2.0R (4h) подтягиваем SL в BE+0.20R;
-                # 2) при +2.2R (интрадей) / +3.0R (4h) активируем широкий ступенчатый трейлинг стопа.
+                # Asymmetric Ratchet Protection 1:1 с SmartPositionManager (v63):
+                # - Быстрый Разгон (B1/B4/B5/B6/B7/S1): +1.15R -> BE+0.15R, +1.80R -> +1.0R, +2.2R -> trailing.
+                # - Core интрадей: +1.45R -> BE+0.20R; 4h (T1/T3): +2.0R -> BE+0.20R, +3.0R -> trailing.
                 init_sl_dist = (risk_usd / qty) if qty > 1e-12 else abs(entry_px - sl_px)
                 is_4h_sw = any(k in str(strat_id or "") for k in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"))
-                ratchet_r = 2.0 if is_4h_sw else 1.45
+                is_fast_b = any(
+                    k in str(strat_id or "")
+                    for k in (
+                        "B1_SQUEEZE_BREAKOUT",
+                        "B4_ORB_SESSION_BREAKOUT",
+                        "B5_OI_TREND_EXPANSION",
+                        "B6_EMA_PULLBACK_TREND",
+                        "B7_FUNDING_SQUEEZE_MOMENTUM",
+                        "S1_TREND_RETEST",
+                    )
+                )
+                ratchet_r = 2.0 if is_4h_sw else (1.15 if is_fast_b else 1.45)
+                lock1_r = 1.80 if is_fast_b else 0.0
                 trail_r = 3.0 if is_4h_sw else 2.2
                 if init_sl_dist > 1e-9 and str(strat_id or "") != "S3_VWAP_RANGE":
                     lock_dist = max(entry_px * 0.0020, 0.20 * init_sl_dist)
@@ -255,6 +267,8 @@ class LiveShadowEngine:
                         new_sl = sl_px
                         if exit_mkt >= entry_px + ratchet_r * init_sl_dist and new_sl < entry_px:
                             new_sl = max(new_sl, entry_px + lock_dist)
+                        if lock1_r > 0 and exit_mkt >= entry_px + lock1_r * init_sl_dist:
+                            new_sl = max(new_sl, entry_px + 1.0 * init_sl_dist)
                         if exit_mkt >= entry_px + trail_r * init_sl_dist:
                             new_sl = max(new_sl, exit_mkt - trail_dist)
                         if new_sl > sl_px + 1e-9:
@@ -264,6 +278,8 @@ class LiveShadowEngine:
                         new_sl = sl_px
                         if exit_mkt <= entry_px - ratchet_r * init_sl_dist and new_sl > entry_px:
                             new_sl = min(new_sl, entry_px - lock_dist)
+                        if lock1_r > 0 and exit_mkt <= entry_px - lock1_r * init_sl_dist:
+                            new_sl = min(new_sl, entry_px - 1.0 * init_sl_dist)
                         if exit_mkt <= entry_px - trail_r * init_sl_dist:
                             new_sl = min(new_sl, exit_mkt + trail_dist)
                         if new_sl < sl_px - 1e-9:
@@ -289,6 +305,12 @@ class LiveShadowEngine:
                 if not reason and max_hold_min > 0 and (ts - opened_ts) >= max_hold_min * 60.0:
                     reason = "TIME_STOP"
                     exit_px = exit_mkt * (1.0 - self.SLIPPAGE_RATE if side == "Buy" else 1.0 + self.SLIPPAGE_RATE)
+                elif not reason and str(strat_id or "") in ("B4_ORB_SESSION_BREAKOUT", "B6_EMA_PULLBACK_TREND") and init_sl_dist > 1e-9:
+                    if (ts - opened_ts) >= 270.0 * 60.0:
+                        cur_r = ((exit_mkt - entry_px) / init_sl_dist) if side == "Buy" else ((entry_px - exit_mkt) / init_sl_dist)
+                        if -0.20 <= cur_r <= 0.30:
+                            reason = "TIME_STOP"
+                            exit_px = exit_mkt * (1.0 - self.SLIPPAGE_RATE if side == "Buy" else 1.0 + self.SLIPPAGE_RATE)
 
                 if not reason:
                     continue

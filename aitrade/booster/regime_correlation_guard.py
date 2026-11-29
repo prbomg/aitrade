@@ -222,7 +222,12 @@ class RegimeAndCorrelationGuard:
                     same_sector_dir += 1
                     same_sector_syms.append(p_sym)
 
-        if self.demo_lab_enabled:
+        is_booster_strat = str(strategy_id or "").startswith("BOOSTER:")
+        if is_booster_strat:
+            # Жёсткий контроль корреляции для Разгона даже в Demo Lab: не более 2 однонаправленных позиций и 1 на сектор
+            eff_max_sector = max(1, self.max_same_sector)
+            eff_max_dir = max(2, self.max_same_direction_total)
+        elif self.demo_lab_enabled:
             eff_max_sector = max(6, self.max_same_sector)
             eff_max_dir = max(14, self.max_same_direction_total)
         else:

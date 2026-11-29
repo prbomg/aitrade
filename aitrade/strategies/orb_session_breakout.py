@@ -10,7 +10,7 @@ import datetime
 from typing import List, Optional
 
 from aitrade.exchange.bybit_v5 import Candle
-from aitrade.features.indicators import calc_atr_series
+from aitrade.features.indicators import calc_atr_series, calc_ema
 from aitrade.strategies.base import TradeSignal
 
 SESSION_OPEN_HOURS_UTC = (0, 7, 13)
@@ -41,8 +41,10 @@ def generate_orb_session_signal(
     reference_open_px: Optional[float] = None,
     tp_rr: float = 2.5,
     max_hold_hours: int = 8,
+    bars_1h: Optional[List[Candle]] = None,
+    min_rvol: float = 1.45,
 ) -> Optional[TradeSignal]:
-    if len(bars_15m) < 24 or float(rvol or 0.0) < 1.15:
+    if len(bars_15m) < 24 or float(rvol or 0.0) < float(min_rvol):
         return None
 
     last_bar = bars_15m[-1]
@@ -71,13 +73,21 @@ def generate_orb_session_signal(
         return None
 
     # Пробой происходит именно на текущей свече (свежий выход из диапазона открытия)
+    ema21_1h: Optional[float] = None
+    if bars_1h and len(bars_1h) >= 22:
+        ema21_1h = float(calc_ema([c.close for c in bars_1h], 21)[-1])
+
     side: Optional[str] = None
     if last_bar.close > or_high and prev_bar.close <= or_high and last_bar.close > last_bar.open:
         if funding_rate > 0.0005:
             return None
+        if ema21_1h is not None and last_bar.close < ema21_1h:
+            return None
         side = "Buy"
     elif last_bar.close < or_low and prev_bar.close >= or_low and last_bar.close < last_bar.open:
         if funding_rate < -0.0005:
+            return None
+        if ema21_1h is not None and last_bar.close > ema21_1h:
             return None
         side = "Sell"
 

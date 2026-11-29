@@ -62,25 +62,25 @@ def generate_booster_breakout_signal(
     if decision.regime not in ("TREND_UP", "TREND_DOWN"):
         return None
 
-    # Проверка сжатия BB внутри Keltner на >= 2 из последних 5 баров до пробойной свечи
+    # Проверка сжатия BB внутри Keltner на >= 1 из последних 5 баров до пробойной свечи (v63: kc_mult=1.6)
     tail_15 = closed_15m[-65:]
     squeeze_hits = 0
-    for offset in range(2, 7):
+    for offset in range(1, 6):
         sub = tail_15[:-offset] if offset > 0 else tail_15
         if len(sub) < 25:
             continue
-        _, _, _, _, _, is_sq = calc_bollinger_keltner_squeeze(sub, period=20, bb_mult=2.0, kc_mult=1.8)
+        _, _, _, _, _, is_sq = calc_bollinger_keltner_squeeze(sub, period=20, bb_mult=2.0, kc_mult=1.6)
         if is_sq:
             squeeze_hits += 1
-    if squeeze_hits < 2:
+    if squeeze_hits < 1:
         return None
 
     bb_u, bb_l, kc_u, kc_l, ema20_15, _ = calc_bollinger_keltner_squeeze(
-        tail_15[:-1], period=20, bb_mult=2.0, kc_mult=1.8
+        tail_15[:-1], period=20, bb_mult=2.0, kc_mult=1.6
     )
     c_sig = closed_15m[-1]
     rvol = calc_rvol(tail_15[-25:], lookback=20)
-    if rvol < 1.35:
+    if rvol < 1.20:
         return None
 
     atr15 = max(calc_atr_series(tail_15, 14)[-1], c_sig.close * 0.002)
@@ -94,7 +94,7 @@ def generate_booster_breakout_signal(
     if decision.regime == "TREND_UP" and decision.supertrend_dir == 1:
         if funding_rate is not None and funding_rate > 0.0003:
             return None
-        breakout_level = max(bb_u, kc_u)
+        breakout_level = bb_u
         if c_sig.close > breakout_level and c_sig.close > ema20_15:
             side = "Buy"
             passive_cap = (best_bid - tick_size) if (best_bid and best_bid > 0) else (ref_px * 0.9995)
@@ -105,7 +105,7 @@ def generate_booster_breakout_signal(
     elif decision.regime == "TREND_DOWN" and decision.supertrend_dir == -1:
         if funding_rate is not None and funding_rate < -0.0003:
             return None
-        breakout_level = min(bb_l, kc_l)
+        breakout_level = bb_l
         if c_sig.close < breakout_level and c_sig.close < ema20_15:
             side = "Sell"
             passive_floor = (best_ask + tick_size) if (best_ask and best_ask > 0) else (ref_px * 1.0005)
