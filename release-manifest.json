@@ -1,6 +1,6 @@
 {
-  "version": "2026.11.29-intraday.63",
-  "built_at": "2026-11-29T08:46:28.707675+00:00",
+  "version": "2026.11.29-intraday.64",
+  "built_at": "2026-12-02T21:47:55.938520+00:00",
   "files": {
     "aitrade/__init__.py": "fee909178b25be7cbd949aadf0a5c670fd4964251064e5f87c682ba459d49ce2",
     "aitrade/agents/__init__.py": "8f490c3f80fbc2a59fa6d72e4eff9f82c5567789d6947cbd47fb0fe691eb6282",
@@ -9,7 +9,7 @@
     "aitrade/backtest/validation_gates.py": "1b561ddf080ab77ef1f04bf69b61de9052189e7c2a6d24683d79fc48f94c2eac",
     "aitrade/backtest/walk_forward.py": "e45e0c0f30c0e28b211bd5da61828b1e034aa182c98e83a4510d69f027afa914",
     "aitrade/booster/__init__.py": "8b084a9f378124b2b1a51563bf3c22444eb7ff33692017da28b2136ae56987ed",
-    "aitrade/booster/deposit_booster.py": "f5ea5094ffff22ecf592b74e047db3f40958611ad6c5431d4d3e2812d742a579",
+    "aitrade/booster/deposit_booster.py": "f1ba4fd95dc206d1c879ce7210902f6d9b9b94925656919f81f738e54c106473",
     "aitrade/booster/env_manager.py": "f3a4be525650ac6c152b75a57387f3d79eec4553aa7e9b22792a1976678b81b2",
     "aitrade/booster/ml_calibrator.py": "b0d642125eeb8d83af7f471ce5dfc86d21792174735ccbe46b5358268c68fa4a",
     "aitrade/booster/oi_squeeze_scanner.py": "e0d31d5f3b9a8ab2e25676a2924071c9750f97c9d125ea326ea8ee7bcfdbb26b",
@@ -17,7 +17,7 @@
     "aitrade/booster/x_news_radar.py": "c9554bf79574445a9a245210391db183e5334e965e6c0c31be8ea7e3ec69d6d1",
     "aitrade/config.py": "babd1974cf673e654c59cdf0e04567f5b33b2ca88bd737edd9e9c1532e736417",
     "aitrade/dashboard/__init__.py": "37a1c4c9d956b0aaf3af30834eb697e360d6e72327b88054fa418d01a774611c",
-    "aitrade/dashboard/live_server.py": "4a215da19dced6e691fd451ae351644fc8e6fa8cfb30888417397d8d05818d51",
+    "aitrade/dashboard/live_server.py": "61aed778d98f5b5f8c731404c0b3c76756df3b03c344185977c73a55f83f0390",
     "aitrade/dashboard/report_generator.py": "113f998d2c484ea9abd41da6af8f8020543a70309cf5ef50e0c94c0277806be7",
     "aitrade/engine.py": "fd7f5d291970d42d73172cd0bce33f85cd5ec0faaeddf3bc119a4e8a5e9a8217",
     "aitrade/exchange/__init__.py": "619cd760e7300c5e3b50fd67f57d975ba98c5db68fa596a8847782614a3c9a6f",
@@ -48,7 +48,7 @@
     "aitrade/strategies/booster_breakout.py": "e0059345525945d7e29a987212ac84d204b9a66f4e923d3a0c74c64b2cd8659f",
     "aitrade/strategies/donchian_intraday.py": "e61b923846d08f275e0c3c91f74bac91e195e8e5333d2a335692eb37d3ad1979",
     "aitrade/strategies/donchian_tsmom.py": "b5e6919930b960572d80481f4a6e3aae1fe8d3955b09c17d03945138bcd9d802",
-    "aitrade/strategies/ema_pullback_trend.py": "81375277065028d23ffa2a405a606b08947d99406b1252347ffc66bdc2e376f4",
+    "aitrade/strategies/ema_pullback_trend.py": "f983b94c0516717aaac47f6c0e386b44c3880080783c918204d1895a4a4ac5ec",
     "aitrade/strategies/extreme_flush_mr.py": "de458f237fa7c45fbca121d0f8c4319bed30408104138b0652eae75b4ec858b1",
     "aitrade/strategies/funding_carry.py": "8b75f2b2b05b6a394bf8975cfb5022112738dd5c0fc554317ea48214277c7027",
     "aitrade/strategies/funding_squeeze_momentum.py": "3b64ad7ac5eec5179834228a11ec2f2b3717b27819ac6f4324f9e550f329a906",
@@ -123,7 +123,8 @@
     "tests/test_intraday60_strategy_and_pipeline_upgrades.py": "dfa04ca2b0f003ce65623d90284bc5cd0ca3d771c94ca8d6cf50dd6dbb998d70",
     "tests/test_intraday61_ux_analytics_redesign.py": "75461d1eb6ee5fe307ae97927de191cebd0a9248d721b4b88fac8b7022d1d4ae",
     "tests/test_intraday62_full_audit_fixes.py": "f788457f2467ab47666ecdfa353c1ed4e8bb95efb131909af748b395193244f0",
-    "tests/test_intraday63_booster_accelerator.py": "004d81fdadab88b7a28faf07ee9e6e0b08e1dc3c085df78d968e37b604769fcd",
+    "tests/test_intraday63_booster_accelerator.py": "eedab78767e4950353902d9ecfdb79512afcc3ff77d5cb426ab0412953e64c88",
+    "tests/test_intraday64_booster_drawdown_fixes.py": "233b9fb20eaad7bf99da825800bdfd686704cecacf455580a920ae05deed1ba1",
     "tests/test_intraday6_audit.py": "a2baf5229538ce19447032566e59404c58cebea4b63b0112f5feb3416b47b683",
     "tests/test_intraday7_p0_fixes.py": "cd072f1648d57b74d414d4d283ee94b5f02cfeec26984f03a304e38f400a88df",
     "tests/test_intraday8_infra.py": "ad25951092b6980f98325b04529b314d10e70f9a64052fc3c1c3e3d4ed25e244",
@@ -137,5 +138,5 @@
     "tests/test_stage4_isolation_vault.py": "95397db7d795d55de3b2bec60b21fe374ec7133dd0e7cb64b8cd56dd0bba810e",
     "tests/test_stage5_config_ui.py": "ae408b740346855f3c252e6ffbb1b03aefd29a6fc8d0f94fff429899284a2a8e"
   },
-  "build_sha256": "0940b5d938939a80f749b03661f22c631aec36fb3bb48bbe4f66bacecaf3639b"
+  "build_sha256": "b813a70e921d1222719cb7667fc1a8b0c0970fd9b524050814fcf55104af7101"
 }

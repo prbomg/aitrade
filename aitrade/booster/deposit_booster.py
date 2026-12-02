@@ -45,7 +45,7 @@ class DepositBoosterManager:
             "strict_isolation": True,
             "isolated_subaccount": bool(isolated_subaccount),
             "virtual_compounding_enabled": False,
-            "virtual_risk_pct": 2.8,
+            "virtual_risk_pct": 1.8,
             "training_unlimited_mode": False,
             "cooldown_minutes": 60,
             "start_equity": 1000.0,
@@ -59,7 +59,7 @@ class DepositBoosterManager:
             "daily_loss_limit_pct": 8.0 if isolated_subaccount else 3.0,
             "virtual_daily_loss_limit_pct": 4.5,
             "kelly_risk_pct": 4.0,
-            "drawdown_damper_pct": 20.0 if isolated_subaccount else 15.0,
+            "drawdown_damper_pct": 20.0 if isolated_subaccount else 8.0,
             "cycle_stop_dd_pct": 35.0,
             "vault_usd": 0.0,
             "ratchet_base_equity": 1000.0,
@@ -313,10 +313,10 @@ class DepositBoosterManager:
             rec_lev = min(5, int(phase_info["max_lev"]))
             cap_model = "isolated booster subaccount; fractional Kelly + Ratchet Vault"
         elif virtual_comp:
-            # Режим виртуального компаундинга Разгона ($1k -> $10k) на общем Demo:
-            # риск 2.8% от текущего active_eq (при просадке >= 15% от HWM режется вдвое до 1.4%), сейф 25% каждые +50%
-            v_risk_pct = max(1.5, min(3.5, float(self.state.get("virtual_risk_pct", 2.8) or 2.8)))
-            damper_dd = float(self.state.get("drawdown_damper_pct", 15.0) or 15.0)
+            # Режим виртуального компаундинга Разгона ($1k -> $10k) на общем Demo (v64):
+            # риск 1.8% от текущего active_eq (потолок 2.8%, при просадке >= 8% от HWM режется вдвое), сейф 25% каждые +50%
+            v_risk_pct = max(1.0, min(2.8, float(self.state.get("virtual_risk_pct", 1.8) or 1.8)))
+            damper_dd = float(self.state.get("drawdown_damper_pct", 8.0) or 8.0)
             cycle_stop_dd = float(self.state.get("cycle_stop_dd_pct", 35.0) or 35.0)
             damper_active = dd_from_hwm_pct >= damper_dd
             base_risk_pct = round(v_risk_pct * 0.5, 2) if damper_active else v_risk_pct

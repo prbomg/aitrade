@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.63"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.64"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -65,8 +65,8 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "target_profile": "Импульсный пробой · плановый WR 42–48%, R:R 1:2.5",
     },
     "MR1_EXTREME_FLUSH": {
-        "contour": "Автотрейдинг (Core)",
-        "tier": "Tier 1 · Intraday 60",
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · Intraday 64",
         "timeframe": "1h",
         "max_hold": "до 12 часов",
         "order_type": "Limit PostOnly",
@@ -74,11 +74,11 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "entry_rule": "Экстремальное отклонение от сессионного VWAP (|Z| >= 2.4), истощение RSI (<=30 / >=70) и разворотный CLV закрытия 1h-свечи.",
         "filters_rule": "Защита от трендового катка (ADX <= 38 и запрет при росте OI > +1.5%), вход строго Limit PostOnly (Maker 0.02%).",
         "exit_rule": "SL max(1.5%, 2.0 ATR) за пиком выноса, возврат к среднему TP 2.2R, Asymmetric Ratchet +1.45R, Time-Stop 12ч.",
-        "target_profile": "Mean Reversion · исторический WR ~53.5%, R:R 1:2.2",
+        "target_profile": "Mean Reversion · исторический WR ~53.5% (100% в Shadow v63), R:R 1:2.2",
     },
     "S2_LIQUIDITY_SWEEP_RECLAIM": {
-        "contour": "Автотрейдинг (Core)",
-        "tier": "Tier 1 · Intraday 60",
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · Intraday 64",
         "timeframe": "1h / 4h",
         "max_hold": "до 18 часов",
         "order_type": "Limit PostOnly",
@@ -86,7 +86,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "entry_rule": "Тень 1h-свечи снимает стопы за 12-часовым High/Low (закол >= 0.15 ATR), а тело закрывается обратно внутри уровня.",
         "filters_rule": "Согласие с 4h EMA50, сильный CLV хвоста и RVOL >= 1.2, исполнение строго Limit PostOnly.",
         "exit_rule": "Короткий стоп за кончиком тени выноса + 0.30 ATR, TP 2.4R внутри диапазона, Ratchet +1.45R, лимит 18ч.",
-        "target_profile": "SFP Reclaim · проверенный WR ~57.8% (+0.32R), R:R 1:2.4",
+        "target_profile": "SFP Reclaim · проверенный WR ~52–58% (+0.25R..+0.32R), R:R 1:2.4",
     },
     "B6_EMA_PULLBACK_TREND": {
         "contour": "Разгон (Booster)",
@@ -94,11 +94,11 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "timeframe": "15m / 1h / 4h",
         "max_hold": "до 12 часов",
         "order_type": "Limit PostOnly",
-        "desc": "Лимитный откат к динамической зоне EMA21 в устойчивом 4h-тренде (1h ADX >= 20) с подтверждением разворота на 15m.",
-        "entry_rule": "Коррекция цены к 15m/1h EMA21 по направлению старшего 4h-тренда с отбойной свечой подтверждения.",
-        "filters_rule": "1h ADX >= 20 с согласованным 4h импульсом, Maker-исполнение Limit PostOnly (0.02%).",
-        "exit_rule": "SL за локальным экстремумом отката, TP 2.6R, Asymmetric Ratchet БУ+0.20R при +1.45R, лимит 12ч.",
-        "target_profile": "Лидер портфеля в Real Demo и Shadow · WR 43–48%, R:R 1:2.6",
+        "desc": "Лимитный откат к динамической зоне EMA21 при согласии 4h-тренда и 1h-структуры (EMA9/EMA21 + DI+/DI-).",
+        "entry_rule": "Коррекция цены к 15m EMA21 по направлению 4h-тренда, подтверждённому 1h EMA9/EMA21 и доминированием DI+/DI-.",
+        "filters_rule": "1h ADX >= 20 + строгое согласие 1h EMA21 и DI+/DI- (защита от инерции 4h EMA на разворотах), Limit PostOnly.",
+        "exit_rule": "SL за локальным экстремумом отката, TP 2.6R, 2-ступенчатый Ratchet (+1.15R / +1.80R), лимит 12ч.",
+        "target_profile": "Лидер портфеля в Real Demo · WR 47.5%, R:R 1:2.6",
     },
     "B4_ORB_SESSION_BREAKOUT": {
         "contour": "Разгон (Booster)",
@@ -521,6 +521,8 @@ class BybitV5DirectController:
         "B6_EMA_PULLBACK_TREND",
         "B7_FUNDING_SQUEEZE_MOMENTUM",
         "S1_TREND_RETEST",
+        "MR1_EXTREME_FLUSH",
+        "S2_LIQUIDITY_SWEEP_RECLAIM",
     })
     BOOSTER_FLOW_MIN_WARMUP_SEC = 120.0
 
@@ -689,7 +691,7 @@ class BybitV5DirectController:
             if is_isolated_booster and b_metrics_live:
                 risk_frac=max(0.01,min(0.045,(float(b_metrics_live.get('effective_risk_pct',4.0))/100.0)*min(1.35,c_w)))
             elif is_virtual_comp_booster and b_metrics_live:
-                risk_frac=max(0.008,min(0.042,(float(b_metrics_live.get('effective_risk_pct',2.8))/100.0)*min(1.45,c_w)))
+                risk_frac=max(0.008,min(0.025,(float(b_metrics_live.get('effective_risk_pct',1.8))/100.0)*min(1.25,c_w)))
             elif strategy_id.startswith('CORE'):
                 base_core_r=0.015 if (is_t1_core or demo_lab_on) else float(self.engine.settings.get('risk',{}).get('risk_per_trade_pct',0.005) or 0.005)
                 vol_scale=max(0.35,min(1.80,float(((signal_context or {}).get('features') or {}).get('vol_scale',1.0) or 1.0))) if is_t1_core else 1.0
@@ -1622,9 +1624,11 @@ class ControlCenterState:
 
     @staticmethod
     def _booster_tier_multiplier(strategy_id: str) -> float:
-        """Tier Sizing внутри Разгона: концентрация капитала на доказанном лидере B6 и снижение веса B4/B7."""
+        """Tier Sizing внутри Разгона (v64): сбалансированные веса без двойного раздувания риска (потолок 1.25x)."""
         tiers = {
-            "B6_EMA_PULLBACK_TREND": 1.35,
+            "MR1_EXTREME_FLUSH": 1.15,
+            "S2_LIQUIDITY_SWEEP_RECLAIM": 1.10,
+            "B6_EMA_PULLBACK_TREND": 1.15,
             "B1_SQUEEZE_BREAKOUT": 1.00,
             "B5_OI_TREND_EXPANSION": 1.00,
             "S1_TREND_RETEST": 1.00,
@@ -2013,7 +2017,11 @@ class ControlCenterState:
 
             demo_lab_cfg_run = self.settings.get("demo_lab", {}) if isinstance(self.settings, dict) else {}
             demo_lab_active = bool(demo_lab_cfg_run.get("enabled", False) and self.bybit.base_url == "https://api-demo.bybit.com")
-            booster_strat_ids = {"B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "S1_TREND_RETEST"}
+            booster_strat_ids = {
+                "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
+                "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
+                "S1_TREND_RETEST", "MR1_EXTREME_FLUSH", "S2_LIQUIDITY_SWEEP_RECLAIM",
+            }
             exec_queue: List[Tuple[str, Dict[str, Any]]] = []
             booster_slots = 0
             core_slots = 0
@@ -2157,7 +2165,7 @@ class ControlCenterState:
                         continue
                     sizing = self.booster.calculate_order_qty(float(sig["entry_price"]), float(sig["stop_loss"]), b_sizing_metrics)
                     tier_mult = self._booster_tier_multiplier(strat_code)
-                    w_mult = max(0.30, min(1.45, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
+                    w_mult = max(0.30, min(1.25, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
                     coarse_mult = max(0.25, min(1.0, float(((sig.get("features") or {}).get("coarse_regime_mult", 1.0)) or 1.0)))
                     adj_qty = round(sizing["qty_coins"] * w_mult * coarse_mult, 6)
                     b_otype = sig.get("order_type") if sig.get("order_type") in ("Market", "Limit") else "Limit"

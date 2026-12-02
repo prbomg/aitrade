@@ -29,12 +29,21 @@ def generate_ema_pullback_signal(
     c4 = [c.close for c in bars_4h]
     e20_4h = calc_ema(c4, 20)[-1]
     e50_4h = calc_ema(c4, 50)[-1]
-    adx_1h, _, _ = calc_adx(bars_1h, 14)
+    adx_1h, di_plus_1h, di_minus_1h = calc_adx(bars_1h, 14)
     if adx_1h < 20.0:
         return None
 
     trend_4h = 1 if e20_4h > e50_4h * 1.002 else (-1 if e20_4h < e50_4h * 0.998 else 0)
     if trend_4h == 0:
+        return None
+
+    # Защита от инерции 4h EMA при развороте рынка: обязательное согласование с 1h структурой и DI+/DI-
+    c1 = [c.close for c in bars_1h]
+    ema9_1h = calc_ema(c1, 9)[-1]
+    ema21_1h = calc_ema(c1, 21)[-1]
+    if trend_4h > 0 and not (c1[-1] > ema21_1h and ema9_1h >= ema21_1h and di_plus_1h >= di_minus_1h):
+        return None
+    if trend_4h < 0 and not (c1[-1] < ema21_1h and ema9_1h <= ema21_1h and di_minus_1h >= di_plus_1h):
         return None
 
     c15 = [c.close for c in bars_15m]
