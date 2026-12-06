@@ -56,7 +56,7 @@ class TestIntraday64BoosterDrawdownFixes(unittest.TestCase):
             self.assertAlmostEqual(m_dd["base_risk_pct"], 0.9, places=2)
 
     def test_mr1_and_s2_routed_to_booster_contour_and_tier_sizing(self) -> None:
-        self.assertEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.64")
+        self.assertTrue(DEFAULT_RELEASE_VERSION.startswith("2026.11.29-intraday."))
         self.assertIn("MR1_EXTREME_FLUSH", BybitV5DirectController.CANDLE_BOOSTER_STRATEGIES)
         self.assertIn("S2_LIQUIDITY_SWEEP_RECLAIM", BybitV5DirectController.CANDLE_BOOSTER_STRATEGIES)
         self.assertEqual(STRATEGY_CATALOG["MR1_EXTREME_FLUSH"]["contour"], "Разгон (Booster)")

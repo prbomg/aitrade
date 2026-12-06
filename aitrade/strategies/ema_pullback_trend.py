@@ -6,6 +6,7 @@ B6_EMA_PULLBACK_TREND — вход на откате к EMA21 по направ�
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from aitrade.exchange.bybit_v5 import Candle
@@ -52,9 +53,18 @@ def generate_ema_pullback_signal(
     rsi_now, rsi_prev = rsi_s[-1], rsi_s[-2]
     last_bar = bars_15m[-1]
     prev_bar = bars_15m[-2]
+    # Запрет мёртвого ночного окна 21:00–23:59 UTC (0% WR на 12 сделках Real Demo)
+    if int(getattr(last_bar, "timestamp", 0) or 0) > 0:
+        bar_hour_utc = datetime.fromtimestamp(int(last_bar.timestamp) / 1000.0, tz=timezone.utc).hour
+        if 21 <= bar_hour_utc <= 23:
+            return None
     atr_15m = float(calc_atr_series(bars_15m, 14)[-1])
     entry = float(reference_open_px if (reference_open_px and reference_open_px > 0) else last_bar.close)
     if entry <= 0 or atr_15m <= 0:
+        return None
+    atr_15m_pct = (atr_15m / entry) * 100.0
+    # Фильтр живой волатильности: в штиле (<0.40% ATR15) откаты пилят стопы
+    if atr_15m_pct < 0.40:
         return None
 
     # Касание/близость к EMA21 на текущей или прошлой свече + разворот RSI по тренду
@@ -93,7 +103,7 @@ def generate_ema_pullback_signal(
         pullback_extreme = max(last_bar.high, prev_bar.high)
         struct_dist = max(0.0, (pullback_extreme + 0.2 * atr_15m) - entry)
 
-    stop_dist = max(atr_15m * 1.4, entry * 0.0075, struct_dist)
+    stop_dist = max(atr_15m * 1.4, entry * 0.0095, struct_dist)
     stop_pct = stop_dist / entry
     if stop_pct > 0.035:
         return None

@@ -449,8 +449,8 @@ class AITradeCombineEngine:
                         if t3_sig is not None:
                             sym_signals.append(t3_sig)
 
-                    slow_booster_majors = {"BTCUSDT", "ETHUSDT", "LTCUSDT"}
-                    if active_coin and sym not in slow_booster_majors and len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
+                    slow_or_choppy_b6 = {"BTCUSDT", "ETHUSDT", "LTCUSDT", "UNIUSDT", "WIFUSDT", "INJUSDT"}
+                    if active_coin and sym not in slow_or_choppy_b6 and len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
                         diag["B6_EMA_PULLBACK_TREND"]["eligible_window"] = True
                         diag["B6_EMA_PULLBACK_TREND"]["pairs_checked"] += 1
                         b6_sig = generate_ema_pullback_signal(

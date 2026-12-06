@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.64"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.65"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -113,8 +113,8 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "target_profile": "Сессионный импульс · WR 40–46%, R:R 1:2.1",
     },
     "T2_RS_BTC_BREAKOUT": {
-        "contour": "Автотрейдинг (Core)",
-        "tier": "Tier 2 · BTC Guard Alpha",
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · BTC Guard Alpha",
         "timeframe": "1h",
         "max_hold": "до 48 часов",
         "order_type": "Market / Chaser",
@@ -122,7 +122,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "entry_rule": "Покупка топ-лидеров сильнее BTC при пробое локального максимума (или шорт слабейших аутсайдеров при слабости рынка).",
         "filters_rule": "Обязательный фильтр BTC Regime Guard (даёт основной альфа-перевес в Real Demo), 15-мин окно закрытия 1h-свечи.",
         "exit_rule": "SL по 1h ATR, среднесрочный TP до 3.0R, защита Ratchet в БУ+0.20R от +1.45R, удержание до 48ч.",
-        "target_profile": "Относительная сила к BTC · Demo PF > 2.0 с включённым BTC Guard",
+        "target_profile": "Относительная сила к BTC · Demo PF 2.44 (+0.68R) с включённым BTC Guard",
     },
     "B7_FUNDING_SQUEEZE_MOMENTUM": {
         "contour": "Разгон (Booster)",
@@ -523,6 +523,7 @@ class BybitV5DirectController:
         "S1_TREND_RETEST",
         "MR1_EXTREME_FLUSH",
         "S2_LIQUIDITY_SWEEP_RECLAIM",
+        "T2_RS_BTC_BREAKOUT",
     })
     BOOSTER_FLOW_MIN_WARMUP_SEC = 120.0
 
@@ -691,7 +692,8 @@ class BybitV5DirectController:
             if is_isolated_booster and b_metrics_live:
                 risk_frac=max(0.01,min(0.045,(float(b_metrics_live.get('effective_risk_pct',4.0))/100.0)*min(1.35,c_w)))
             elif is_virtual_comp_booster and b_metrics_live:
-                risk_frac=max(0.008,min(0.025,(float(b_metrics_live.get('effective_risk_pct',1.8))/100.0)*min(1.25,c_w)))
+                # Защита от «тройного сжатия» риска до $2: жёсткий пол 1.0% и потолок 2.5%
+                risk_frac=max(0.010,min(0.025,(float(b_metrics_live.get('effective_risk_pct',1.8))/100.0)*max(0.65,min(1.25,c_w))))
             elif strategy_id.startswith('CORE'):
                 base_core_r=0.015 if (is_t1_core or demo_lab_on) else float(self.engine.settings.get('risk',{}).get('risk_per_trade_pct',0.005) or 0.005)
                 vol_scale=max(0.35,min(1.80,float(((signal_context or {}).get('features') or {}).get('vol_scale',1.0) or 1.0))) if is_t1_core else 1.0
@@ -1626,6 +1628,7 @@ class ControlCenterState:
     def _booster_tier_multiplier(strategy_id: str) -> float:
         """Tier Sizing внутри Разгона (v64): сбалансированные веса без двойного раздувания риска (потолок 1.25x)."""
         tiers = {
+            "T2_RS_BTC_BREAKOUT": 1.15,
             "MR1_EXTREME_FLUSH": 1.15,
             "S2_LIQUIDITY_SWEEP_RECLAIM": 1.10,
             "B6_EMA_PULLBACK_TREND": 1.15,
@@ -2021,6 +2024,7 @@ class ControlCenterState:
                 "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
                 "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
                 "S1_TREND_RETEST", "MR1_EXTREME_FLUSH", "S2_LIQUIDITY_SWEEP_RECLAIM",
+                "T2_RS_BTC_BREAKOUT",
             }
             exec_queue: List[Tuple[str, Dict[str, Any]]] = []
             booster_slots = 0
@@ -2165,9 +2169,10 @@ class ControlCenterState:
                         continue
                     sizing = self.booster.calculate_order_qty(float(sig["entry_price"]), float(sig["stop_loss"]), b_sizing_metrics)
                     tier_mult = self._booster_tier_multiplier(strat_code)
-                    w_mult = max(0.30, min(1.25, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
-                    coarse_mult = max(0.25, min(1.0, float(((sig.get("features") or {}).get("coarse_regime_mult", 1.0)) or 1.0)))
-                    adj_qty = round(sizing["qty_coins"] * w_mult * coarse_mult, 6)
+                    w_mult = max(0.65, min(1.25, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
+                    coarse_mult = max(0.60, min(1.0, float(((sig.get("features") or {}).get("coarse_regime_mult", 1.0)) or 1.0)))
+                    eff_mult = max(0.60, min(1.25, w_mult * coarse_mult))
+                    adj_qty = round(sizing["qty_coins"] * eff_mult, 6)
                     b_otype = sig.get("order_type") if sig.get("order_type") in ("Market", "Limit") else "Limit"
                     r = b_ctrl.place_order(
                         sig["symbol"], side, b_otype, adj_qty,
