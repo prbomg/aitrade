@@ -189,13 +189,21 @@ class SmartPositionManager:
         position_idx: int = 0,
         order_link_id: str = "",
     ) -> Dict[str, Any]:
-        """Выставляет лимитный PostOnly ReduceOnly Take-Profit (0.02% Maker вместо 0.055% Taker)."""
+        """Выставляет лимитный PostOnly ReduceOnly Take-Profit (0.02% Maker вместо 0.055% Taker).
+        Цена ставится на 1 тик внутрь от биржевого Market TP (ближе ко входу), чтобы Maker TP
+        исполнялся первым, до срабатывания tpslMode=Full Market TP.
+        """
         spec = self.get_spec(symbol)
         close_side = "Sell" if side == "Buy" else "Buy"
         qty_str = self.fmt_step(size, spec["qty_step"], True)
         if float(qty_str) < spec["min_qty"] or tp_price <= 0:
             return {"ok": True, "skipped": True, "orderId": ""}
-        px_str = self.fmt_step(tp_price, spec["tick_size"], round_down=(close_side == "Buy"), round_up=(close_side == "Sell"))
+        tick = float(spec["tick_size"])
+        # 1 тик внутрь от Market TP: для Long (Sell close) чуть ниже TP, для Short (Buy close) чуть выше TP
+        maker_tp_px = (tp_price - tick) if close_side == "Sell" else (tp_price + tick)
+        if maker_tp_px <= 0:
+            maker_tp_px = tp_price
+        px_str = self.fmt_step(maker_tp_px, tick, round_down=(close_side == "Sell"), round_up=(close_side == "Buy"))
         body = {
             "category": "linear",
             "symbol": symbol,
@@ -276,27 +284,49 @@ class SmartPositionManager:
                 is_s1 = any(x in strat for x in pure_sltp_ids)
                 is_s3 = "S3_VWAP_RANGE" in strat
                 is_booster = strat.startswith("BOOSTER:") or any(x in strat for x in pure_sltp_ids)
-                if self.maker_tp_enabled and is_s1 and not record.get("maker_tp_order"):
-                    tp_full = float(p.get("takeProfit") or 0)
-                    has_open_ro_tp = any(
-                        int(o.get("positionIdx") or 0) == idx
-                        and o.get("symbol") == sym
-                        and bool(o.get("reduceOnly"))
-                        and str(o.get("orderType") or "") == "Limit"
-                        for o in orders
-                    )
-                    tp_far_enough = (tp_full > mark * 1.001) if side == "Buy" else (0 < tp_full < mark * 0.999)
-                    if tp_full > 0 and tp_far_enough and not has_open_ro_tp:
-                        mtp_link = record.setdefault("maker_tp_link", "mtp-" + uuid.uuid4().hex[:28])
-                        try:
-                            atomic_json(self.guard_path, guard)
-                            mr = self.place_maker_tp_limit(sym, side, size, tp_full, idx, mtp_link)
-                            if mr.get("orderId"):
-                                record["maker_tp_order"] = mr["orderId"]
-                                actions.append({"ok": True, "symbol": sym, "action": "MAKER_TP_LIMIT"})
-                        except ExchangeError as m_exc:
-                            if m_exc.code not in (10001, 110072, 110017):
+                if self.maker_tp_enabled and is_s1:
+                    if record.get("maker_tp_order"):
+                        mtp_open = any(
+                            int(o.get("positionIdx") or 0) == idx
+                            and o.get("symbol") == sym
+                            and (
+                                str(o.get("orderId") or "") == str(record.get("maker_tp_order") or "")
+                                or (record.get("maker_tp_link") and str(o.get("orderLinkId") or "") == str(record.get("maker_tp_link")))
+                            )
+                            for o in orders
+                        )
+                        if not mtp_open:
+                            try:
+                                m_hist = self.signed_get("/v5/order/history", {"category": "linear", "symbol": sym, "orderId": record["maker_tp_order"]}).get("result", {}).get("list", [])
+                                if m_hist:
+                                    m_st = str(m_hist[0].get("orderStatus") or "")
+                                    if m_st in ("Cancelled", "Rejected", "Deactivated", "PartiallyFilledCanceled"):
+                                        record["maker_tp_order"] = ""
+                                        record["maker_tp_link"] = "mtp-" + uuid.uuid4().hex[:28]
+                            except Exception:
                                 pass
+                    if not record.get("maker_tp_order"):
+                        tp_full = float(p.get("takeProfit") or 0)
+                        has_open_ro_tp = any(
+                            int(o.get("positionIdx") or 0) == idx
+                            and o.get("symbol") == sym
+                            and bool(o.get("reduceOnly"))
+                            and str(o.get("orderType") or "") == "Limit"
+                            for o in orders
+                        )
+                        tp_far_enough = (tp_full > mark * 1.001) if side == "Buy" else (0 < tp_full < mark * 0.999)
+                        if tp_full > 0 and tp_far_enough and not has_open_ro_tp:
+                            mtp_link = record.setdefault("maker_tp_link", "mtp-" + uuid.uuid4().hex[:28])
+                            try:
+                                atomic_json(self.guard_path, guard)
+                                mr = self.place_maker_tp_limit(sym, side, size, tp_full, idx, mtp_link)
+                                if mr.get("orderId"):
+                                    record["maker_tp_order"] = mr["orderId"]
+                                    actions.append({"ok": True, "symbol": sym, "action": "MAKER_TP_LIMIT"})
+                            except ExchangeError as m_exc:
+                                record["maker_tp_link"] = "mtp-" + uuid.uuid4().hex[:28]
+                                if m_exc.code not in (10001, 110017):
+                                    actions.append({"ok": False, "symbol": sym, "action": f"MAKER_TP_ERR_{m_exc.code}"})
                 if self.split_tp_enabled and not (is_s1 or is_s3) and not record["tp1_order"] and not record["tp1_done"]:
                     tp=float(p.get("takeProfit") or 0)
                     if tp<=0:raise ExchangeError("Нет подтверждённого TP для TP1")
@@ -342,7 +372,7 @@ class SmartPositionManager:
                                 if resp_be.get("retCode") == 0:
                                     sl = float(be_str)
                                     be = True
-                                    actions.append({"ok": True, "symbol": sym, "action": "RATCHET_BE+0.15R"})
+                                    actions.append({"ok": True, "symbol": sym, "action": "RATCHET_BE+0.20R"})
                             except ExchangeError as r_exc:
                                 if r_exc.code not in (10001, 34040):
                                     raise

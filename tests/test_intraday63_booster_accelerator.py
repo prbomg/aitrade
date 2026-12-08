@@ -82,7 +82,7 @@ class TestIntraday63BoosterAccelerator(unittest.TestCase):
             acts1 = spm.audit_and_protect_open_positions()
             act_names_1 = [a["action"] for a in acts1]
             self.assertIn("MAKER_TP_LIMIT", act_names_1)
-            self.assertIn("RATCHET_BE+0.15R", act_names_1)
+            self.assertIn("RATCHET_BE+0.20R", act_names_1)
 
             # At +1.85R (mark=103.7): Step 2 RATCHET_LOCK+1.0R fires!
             spm.paged_get = MagicMock(side_effect=[

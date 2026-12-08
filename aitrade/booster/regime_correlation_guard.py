@@ -210,19 +210,26 @@ class RegimeAndCorrelationGuard:
         same_dir_total = 0
         same_sector_dir = 0
         same_sector_syms: List[str] = []
+        is_booster_strat = str(strategy_id or "").startswith("BOOSTER:")
+        is_core_strat = str(strategy_id or "").startswith("CORE:")
 
         for p in open_positions:
             p_sym = str(p.get("symbol", ""))
             p_side = str(p.get("side", ""))
             if p_sym == symbol:
                 return False, "Позиция по " + symbol + " уже открыта"
+            p_sid = str(p.get("strategy_id") or "")
+            # Изоляция контуров на общем Demo-счёте: Core-позиции не съедают лимит направлений/секторов Booster (и наоборот).
+            if is_booster_strat and p_sid.startswith("CORE:"):
+                continue
+            if is_core_strat and p_sid.startswith("BOOSTER:"):
+                continue
             if p_side == side:
                 same_dir_total += 1
                 if self.get_sector(p_sym) == cand_sector:
                     same_sector_dir += 1
                     same_sector_syms.append(p_sym)
 
-        is_booster_strat = str(strategy_id or "").startswith("BOOSTER:")
         if is_booster_strat:
             # Жёсткий контроль корреляции для Разгона даже в Demo Lab: не более 2 однонаправленных позиций и 1 на сектор
             eff_max_sector = max(1, self.max_same_sector)

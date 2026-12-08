@@ -712,6 +712,7 @@ function renderPortfolioCompareSvg(demoCurve, shadowCurve) {
 function buildPositionsRows(posList) {
   const sysKeys = ["S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3"];
   const swingKeys = ["T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"];
+  const fastBoosterKeys = ["B1_SQUEEZE_BREAKOUT", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "S1_TREND_RETEST"];
   return posList.map(function(p) {
     const u = Number(p.unrealisedPnl || 0);
     const pIdx = Number(p.positionIdx || 0);
@@ -720,9 +721,10 @@ function buildPositionsRows(posList) {
     const cleanStrat = rawStrat.indexOf(":") !== -1 ? rawStrat.split(":")[1] : rawStrat;
     const isSys = sysKeys.some(function(k) { return rawStrat.indexOf(k) !== -1; });
     const isSwing = swingKeys.some(function(k) { return rawStrat.indexOf(k) !== -1; });
+    const isFastB = fastBoosterKeys.some(function(k) { return rawStrat.indexOf(k) !== -1; });
     const srcCls = srcTag.indexOf("Booster") !== -1 ? "badge-purple" : (srcTag.indexOf("Ручной") !== -1 ? "badge-amber" : "badge-blue");
     const stratSub = (cleanStrat && cleanStrat !== "UNATTRIBUTED" && cleanStrat !== "MANUAL") ? ("<div style=font-size:10.5px;margin-top:2px>" + stratLinkHtml(cleanStrat) + "</div>") : "";
-    const ratchetLbl = isSwing ? "🛡 Ratchet +2.0R" : "🛡 Ratchet +1.45R";
+    const ratchetLbl = isSwing ? "🛡 Ratchet +2.0R" : (isFastB ? "🛡 Ratchet +1.35R" : "🛡 Ratchet +1.45R");
     const tp1B = isSys ? ("<span class=\"badge badge-blue\">" + ratchetLbl + "</span>") : (p.tp1_order_price ? ("<span class=\"badge badge-green\">" + p.tp1_order_qty + " @ " + fmtPrice(p.tp1_order_price) + "</span>") : "<span class=\"badge badge-amber\">Внешняя</span>");
     const stB = (p.is_breakeven ? "<span class=\"badge badge-green\">🛡 БУ+</span> " : "") + (p.has_trailing ? ("<span class=\"badge badge-blue\">📈 Trail " + p.trailingStop + "</span>") : "<span class=\"badge badge-amber\">Под защитой SL</span>");
     const tsLim = (window._rgCfg && window._rgCfg.time_stop_minutes) ? window._rgCfg.time_stop_minutes : 45;

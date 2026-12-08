@@ -115,13 +115,22 @@ def generate_donchian_tsmom_signal(
         mid = 0.5 * (hi + lo)
         ref_past_close = chan[0].close
 
+        # Канал ПРЕДЫДУЩЕЙ свечи (для проверки истинной свежести пробоя)
+        if len(bars_4h) >= h + 2:
+            prev_chan = bars_4h[-(h + 2) : -2]
+            prev_hi = max(b.high for b in prev_chan)
+            prev_lo = min(b.low for b in prev_chan)
+        else:
+            prev_hi = hi
+            prev_lo = lo
+
         if last.close > hi:
             votes.append(1.0)
-            if prev.close <= hi:
+            if prev.close <= prev_hi:
                 fresh_long_breakout = True
         elif last.close < lo:
             votes.append(-1.0)
-            if prev.close >= lo:
+            if prev.close >= prev_lo:
                 fresh_short_breakdown = True
         elif last.close > mid and last.close > ref_past_close:
             votes.append(0.5)
@@ -141,9 +150,18 @@ def generate_donchian_tsmom_signal(
         return None
 
     sl_dist = max(entry_px * 0.015, 2.5 * atr_4h)
-    sl_px = entry_px - sl_dist if side == "Buy" else entry_px + sl_dist
-    tp1 = entry_px + 2.0 * sl_dist if side == "Buy" else entry_px - 2.0 * sl_dist
-    tp2 = entry_px + tp_rr * sl_dist if side == "Buy" else entry_px - tp_rr * sl_dist
+    if sl_dist <= 0 or sl_dist >= entry_px * 0.35:
+        return None
+    if side == "Buy":
+        sl_px = entry_px - sl_dist
+        tp1 = entry_px + 2.0 * sl_dist
+        tp2 = entry_px + tp_rr * sl_dist
+    else:
+        sl_px = entry_px + sl_dist
+        tp1 = max(entry_px * 0.25, entry_px - 2.0 * sl_dist)
+        tp2 = max(entry_px * 0.15, entry_px - tp_rr * sl_dist)
+        if not (0 < tp2 <= tp1 < entry_px < sl_px):
+            return None
 
     return TradeSignal(
         symbol=symbol,

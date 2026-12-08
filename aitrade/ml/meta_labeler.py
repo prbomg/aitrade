@@ -266,6 +266,7 @@ class WalkForwardMetaLabeler:
         self.cost_lambda = float(ml_cfg.get("cost_selectivity_lambda", 1.5))
         self.di_threshold = float(ml_cfg.get("di_threshold", 1.25))
         self.min_win_prob = float(ml_cfg.get("min_win_probability", 0.58))
+        self.booster_min_win_prob = float(ml_cfg.get("booster_min_win_probability", 0.52))
         self.min_samples = int(ml_cfg.get("min_training_samples", self.MIN_CALIBRATION_SAMPLES))
         self.label_horizon = int(ml_cfg.get("label_horizon_bars", 8))
         self.maker_fee = float(ex_cfg.get("maker_fee_rate", 0.0002))
@@ -661,11 +662,19 @@ class WalkForwardMetaLabeler:
         )
         stop_pct = max(signal.stop_distance_pct, 0.01)
 
-        # Порог P_cal по контуру: 0.50 для 4h TSMOM, 0.52 для Разгона, 0.60 для прочих стратегий Автотрейдинга
+        # Порог P_cal по контуру: 0.50 для 4h TSMOM, booster_min_win_prob (0.52, или 0.45 для high-R:R B4/B6) для Разгона, 0.60 для прочих Core
+        high_rr_booster_ids = ("B6_EMA_PULLBACK_TREND", "B4_ORB_SESSION_BREAKOUT")
+        booster_ids = (
+            "S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH",
+            "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
+            "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
+        )
         if signal.strategy_id == "T1_DONCHIAN_TSMOM":
             req_prob = 0.50
-        elif signal.strategy_id in ("S1_TREND_RETEST", "B1_SQUEEZE_BREAKOUT"):
-            req_prob = 0.52
+        elif signal.strategy_id in high_rr_booster_ids:
+            req_prob = min(self.booster_min_win_prob, 0.45)
+        elif signal.strategy_id in booster_ids:
+            req_prob = self.booster_min_win_prob
         elif signal.strategy_id in ("S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING"):
             req_prob = 0.60
         else:

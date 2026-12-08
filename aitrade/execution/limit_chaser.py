@@ -130,9 +130,12 @@ class SmartLimitChaser:
         if rem >= spec["min_qty"] and not self.strict_post_only:
             bid, ask = self._get_live_bbo(symbol, ref_price)
             market_px = ask if side == "Buy" else bid
-            # Revalidate TP/SL side and drift before fallback; quantity never increases.
+            # Revalidate TP/SL side, drift and R:R preservation before fallback; quantity never increases.
             valid = (stop_loss < market_px < take_profit) if side == "Buy" else (take_profit < market_px < stop_loss)
-            if valid and abs(market_px / ref_price - 1) * 100 <= self.max_chase_drift_pct:
+            planned_rr = abs(take_profit - ref_price) / max(1e-9, abs(ref_price - stop_loss))
+            actual_rr = abs(take_profit - market_px) / max(1e-9, abs(market_px - stop_loss)) if valid else 0.0
+            rr_ok = actual_rr >= 0.80 * planned_rr
+            if valid and rr_ok and abs(market_px / ref_price - 1) * 100 <= self.max_chase_drift_pct:
                 fb = dict(
                     payload,
                     orderType="Limit",

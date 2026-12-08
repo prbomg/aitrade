@@ -408,13 +408,13 @@ def compute_live_strategy_metrics(
                         elif "trail" in st_ex:
                             exit_reason = "TRAILING"
                         elif "stop" in st_ex:
-                            exit_reason = "SL"
+                            exit_reason = "RATCHET_BE" if closed_pnl_sum > 0 else "SL"
             if c_rows and not exit_reason:
                 avg_exit_px = float(c_rows[-1].get("avgExitPrice") or 0.0)
                 if avg_exit_px > 0 and tp_px > 0 and abs(avg_exit_px - tp_px) / tp_px <= 0.0025:
                     exit_reason = "TP"
                 elif avg_exit_px > 0 and sl_px > 0 and abs(avg_exit_px - sl_px) / sl_px <= 0.0025:
-                    exit_reason = "SL"
+                    exit_reason = "RATCHET_BE" if closed_pnl_sum > 0 else "SL"
                 else:
                     exit_reason = "EXCHANGE_CLOSE"
             total_fees = round(entry_fees + exit_fees, 4)

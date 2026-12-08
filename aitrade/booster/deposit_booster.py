@@ -69,6 +69,7 @@ class DepositBoosterManager:
             "house_money_share": 0.0,
             "booster_symbols": [],
             "symbol_cooldowns": {},
+            "state_version": 2,
         }
 
     def _load(self, isolated_subaccount: bool = False) -> Dict[str, Any]:
@@ -81,6 +82,18 @@ class DepositBoosterManager:
                     d["isolated_subaccount"] = True
                 if "limits_reset_at_ms" not in d:
                     d["limits_reset_at_ms"] = d.get("started_at_ms", int(time.time() * 1000))
+                # Миграция устаревших дефолтов v63 -> v64+ (virtual_risk_pct 2.8 -> 1.8, drawdown_damper 20 -> 8)
+                migrated = False
+                if int(data.get("state_version", 1) or 1) < 2:
+                    if not d.get("isolated_subaccount"):
+                        if float(d.get("virtual_risk_pct", 1.8) or 1.8) >= 2.75:
+                            d["virtual_risk_pct"] = 1.8
+                        if float(d.get("drawdown_damper_pct", 8.0) or 8.0) >= 19.5:
+                            d["drawdown_damper_pct"] = 8.0
+                    d["state_version"] = 2
+                    migrated = True
+                if migrated:
+                    self._save(d)
                 return d
             except Exception:
                 pass
@@ -141,11 +154,28 @@ class DepositBoosterManager:
             self.state["auto_pyramid"] = bool(auto_pyramid)
             self.state["daily_loss_limit_pct"] = float(daily_loss_limit_pct or 3.0)
             if isolated_subaccount is not None:
-                self.state["isolated_subaccount"] = bool(isolated_subaccount)
+                iso_val = bool(isolated_subaccount)
+                if iso_val != bool(self.state.get("isolated_subaccount", False)):
+                    self.state["drawdown_damper_pct"] = 20.0 if iso_val else 8.0
+                    self.state["ratchet_skim_pct"] = 0.35 if iso_val else 0.25
+                self.state["isolated_subaccount"] = iso_val
             if kelly_risk_pct is not None:
                 self.state["kelly_risk_pct"] = max(1.0, min(4.5, float(kelly_risk_pct)))
             self._save(self.state)
             return dict(self.state)
+
+    def set_symbol_cooldown(self, symbol: str, minutes: int = 180) -> None:
+        """Устанавливает кулдаун на повторный вход по символу (например, после Stagnation Cut)."""
+        sym = str(symbol or "").strip()
+        if not sym or minutes <= 0:
+            return
+        with self._lock:
+            cd_map = dict(self.state.get("symbol_cooldowns", {}) or {})
+            until_ts = time.time() + float(minutes) * 60.0
+            if until_ts > float(cd_map.get(sym, 0.0) or 0.0):
+                cd_map[sym] = until_ts
+                self.state["symbol_cooldowns"] = cd_map
+                self._save(self.state)
 
     def is_symbol_on_cooldown(self, symbol: str) -> Tuple[bool, int]:
         with self._lock:

@@ -19,6 +19,7 @@ class Ledger:
     def __init__(self, path, environment='demo'):
         self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True); self.environment=environment
         self._cache_lock = threading.RLock()
+        self._db_write_lock = threading.RLock()
         self._cache_version = 0
         self._lifecycle_cache = None
         with self.connect() as c:
@@ -37,16 +38,23 @@ class Ledger:
             CREATE INDEX IF NOT EXISTS idx_orders_env_intent ON orders(environment, intent_id);''')
         os.chmod(self.path, 0o600)
     @contextmanager
-    def connect(self):
-        c=sqlite3.connect(self.path, timeout=10)
+    def connect(self, write: bool = False):
+        lock = self._db_write_lock if write else None
+        if lock is not None:
+            lock.acquire()
         try:
-            c.execute('PRAGMA busy_timeout=10000')
-            with c:
-                yield c
+            c=sqlite3.connect(self.path, timeout=30)
+            try:
+                c.execute('PRAGMA busy_timeout=30000')
+                with c:
+                    yield c
+            finally:
+                c.close()
         finally:
-            c.close()
+            if lock is not None:
+                lock.release()
     def event(self, kind, payload):
-        with self.connect() as c:c.execute('INSERT INTO events(ts,kind,payload) VALUES(?,?,?)',(time.time(),kind,json.dumps(payload,ensure_ascii=False)))
+        with self.connect(write=True) as c:c.execute('INSERT INTO events(ts,kind,payload) VALUES(?,?,?)',(time.time(),kind,json.dumps(payload,ensure_ascii=False)))
     def _invalidate_cache(self):
         with self._cache_lock:
             self._cache_version += 1
@@ -63,19 +71,19 @@ class Ledger:
         return int(c.execute('PRAGMA user_version').fetchone()[0] or 0)
 
     def put_records(self, kind, rows, key):
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             c.executemany('INSERT OR REPLACE INTO exchange_records VALUES(?,?,?,?)',[(self.environment,kind,str(r[key]),json.dumps(r,ensure_ascii=False)) for r in rows])
             self._bump_db_revision(c)
         self._invalidate_cache()
     def records(self, kind):
         with self.connect() as c:return [json.loads(r[0]) for r in c.execute('SELECT payload FROM exchange_records WHERE environment=? AND kind=?',(self.environment,kind))]
     def intent(self, id, symbol, strategy, risk, payload):
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             c.execute('INSERT INTO intents VALUES(?,?,?,?,?,?,?,?)',(id,self.environment,time.time(),symbol,strategy,risk,'SUBMITTING',json.dumps(payload)))
             self._bump_db_revision(c)
         self._invalidate_cache()
     def finish(self, id, status, result):
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             row=c.execute('SELECT payload FROM intents WHERE id=?',(id,)).fetchone()
             payload=json.loads(row[0]) if row else {};payload.update(result)
             c.execute('UPDATE intents SET status=?,payload=? WHERE id=?',(status,json.dumps(payload),id))
@@ -87,19 +95,41 @@ class Ledger:
                 return c.execute("SELECT id FROM intents WHERE environment=? AND (status IN ('SUBMITTING','UNCERTAIN') OR (status='PENDING' AND symbol=?))",(self.environment,symbol)).fetchall()
             return c.execute("SELECT id FROM intents WHERE environment=? AND status IN ('SUBMITTING','UNCERTAIN','PENDING')",(self.environment,)).fetchall()
     def clear_unresolved(self):
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             c.execute("UPDATE intents SET status='RESET_CLEARED' WHERE environment=? AND status IN ('SUBMITTING','UNCERTAIN','PENDING')",(self.environment,))
             self._bump_db_revision(c)
         self._invalidate_cache()
-    def today_count(self, since_ts=None):
+    def today_count(self, since_ts=None, strategy_prefix=None):
         import datetime
         midnight=datetime.datetime.now(datetime.timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
         cutoff=max(midnight, float(since_ts or 0))
-        with self.connect() as c:return c.execute("SELECT count(*) FROM intents WHERE environment=? AND created>=? AND status!='REJECTED'",(self.environment,cutoff)).fetchone()[0]
+        with self.connect() as c:
+            if strategy_prefix:
+                return c.execute(
+                    "SELECT count(*) FROM intents WHERE environment=? AND created>=? AND status!='REJECTED' AND strategy LIKE ?",
+                    (self.environment, cutoff, f"{strategy_prefix}%"),
+                ).fetchone()[0]
+            return c.execute("SELECT count(*) FROM intents WHERE environment=? AND created>=? AND status!='REJECTED'",(self.environment,cutoff)).fetchone()[0]
+    def strategy_for_order_links(self, links):
+        clean = [str(x).strip() for x in (links or []) if str(x or "").strip()]
+        if not clean:
+            return {}
+        out = {}
+        with self.connect() as c:
+            ph = ",".join("?" for _ in clean)
+            for row in c.execute(f"SELECT id, strategy FROM intents WHERE environment=? AND id IN ({ph})", [self.environment, *clean]):
+                out[str(row[0])] = str(row[1] or "")
+            for row in c.execute(
+                f"SELECT o.link, i.strategy FROM orders o JOIN intents i ON o.intent_id = i.id WHERE o.environment=? AND o.link IN ({ph})",
+                [self.environment, *clean],
+            ):
+                if row[1]:
+                    out[str(row[0])] = str(row[1])
+        return out
     def prepare_order(self, payload, intent_id=None):
         """Commit identity BEFORE any network write; an absent ACK is never an absent order."""
         link=payload['orderLinkId']
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             if intent_id is None:
                 row=c.execute('SELECT id FROM intents WHERE environment=? AND id=?',(self.environment,link)).fetchone()
                 intent_id=row[0] if row else ''
@@ -108,7 +138,7 @@ class Ledger:
             self._bump_db_revision(c)
         self._invalidate_cache()
     def order_result(self, link, status, result):
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             row=c.execute('SELECT payload FROM orders WHERE environment=? AND link=?',(self.environment,link)).fetchone()
             if row:
                 p=json.loads(row[0]);p.update(result)
@@ -120,8 +150,9 @@ class Ledger:
         with self.connect() as c:
             return [dict(json.loads(r[2]),journal_status=r[1],orderLinkId=r[0]) for r in c.execute(
                 'SELECT link,status,payload FROM orders WHERE environment=? AND intent_id=?',(self.environment,intent_id))]
-    def pending_exit_orders(self):
+    def pending_exit_orders(self, include_resting_maker_tp: bool = False):
         terminal={'Filled','Cancelled','Rejected','PartiallyFilledCanceled','Deactivated','REJECTED'}
+        resting_ok={'New','SUBMITTED','Untriggered','PartiallyFilled'}
         with self.connect() as c:
             rows=c.execute('SELECT link,status,payload FROM orders WHERE environment=?',(self.environment,)).fetchall()
         out=[]
@@ -130,6 +161,13 @@ class Ledger:
                 continue
             parsed=json.loads(raw)
             if parsed.get('reduceOnly'):
+                if (
+                    not include_resting_maker_tp
+                    and status in resting_ok
+                    and parsed.get('orderType') == 'Limit'
+                    and str(parsed.get('timeInForce') or '') == 'PostOnly'
+                ):
+                    continue
                 out.append(dict(parsed,orderLinkId=link,journal_status=status))
         return out
 

@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.66"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.67"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -61,7 +61,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "desc": "Пробой волатильного сжатия Bollinger/Keltner + Supertrend с фильтром выходных NoWeekendChop и Maker-исполнением.",
         "entry_rule": "Выход полос Боллинджера из канала Кельтнера (Squeeze Release) с импульсом гистограммы и 1h Supertrend.",
         "filters_rule": "NoWeekendChop (блокировка сб/вс флэта), RVOL >= 1.25, Debate Council, PostOnly (0.02% комиссия).",
-        "exit_rule": "Фиксированный SL за базой сжатия, TP 2.4R–3.0R, Asymmetric Ratchet в БУ+0.20R от +1.45R, лимит 18ч.",
+        "exit_rule": "Фиксированный SL за базой сжатия, TP 2.4R–3.0R, 2-ступенчатый Ratchet (+1.35R / +1.80R), лимит 18ч.",
         "target_profile": "Импульсный пробой · плановый WR 42–48%, R:R 1:2.5",
     },
     "MR1_EXTREME_FLUSH": {
@@ -97,7 +97,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "desc": "Лимитный откат к динамической зоне EMA21 при согласии 4h-тренда и 1h-структуры (EMA9/EMA21 + DI+/DI-).",
         "entry_rule": "Коррекция цены к 15m EMA21 по направлению 4h-тренда, подтверждённому 1h EMA9/EMA21 и доминированием DI+/DI-.",
         "filters_rule": "1h ADX >= 20 + строгое согласие 1h EMA21 и DI+/DI- (защита от инерции 4h EMA на разворотах), Limit PostOnly.",
-        "exit_rule": "SL за локальным экстремумом отката, TP 2.6R, 2-ступенчатый Ratchet (+1.15R / +1.80R), лимит 12ч.",
+        "exit_rule": "SL за локальным экстремумом отката, TP 2.6R, 2-ступенчатый Ratchet (+1.35R / +1.80R), Stagnation Cut 8ч, лимит 12ч.",
         "target_profile": "Лидер портфеля в Real Demo · WR 47.5%, R:R 1:2.6",
     },
     "B4_ORB_SESSION_BREAKOUT": {
@@ -109,7 +109,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "desc": "Пробой диапазона открытия ключевых мировых сессий (Азия 00:00, Европа 07:00, США 13:00 UTC) на повышенном объёме.",
         "entry_rule": "Импульсный выход из первого часа сессионного диапазона (Opening Range Breakout) с закрытием тела за уровнем.",
         "filters_rule": "Всплеск относительного объёма RVOL, фильтр спреда <= 8–20 bps, BTC Regime Guard и контроль корреляции сектора.",
-        "exit_rule": "SL за серединой/границей ORB-коробки, TP 2.0R–2.4R, Asymmetric Ratchet +1.45R, жёсткий выход через 8ч.",
+        "exit_rule": "SL за серединой/границей ORB-коробки, TP 2.0R–2.4R, 2-ступенчатый Ratchet (+1.35R / +1.80R), Stagnation Cut 6ч, лимит 8ч.",
         "target_profile": "Сессионный импульс · WR 40–46%, R:R 1:2.1",
     },
     "T2_RS_BTC_BREAKOUT": {
@@ -133,7 +133,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "desc": "Контр-фандинговый сквиз: вход по пробою 4h при перекосе фандинга и накопленном открытом интересе против толпы.",
         "entry_rule": "Пробой ценового уровня против перегруженной стороны фандинга (шортокрыл при отрицательной ставке и наоборот).",
         "filters_rule": "Ужесточённый порог фандинга |FR| >= 0.012% + 15-мин окно закрытия 1h-свечи.",
-        "exit_rule": "SL за базой импульса, TP 2.5R на каскаде ликвидаций, Asymmetric Ratchet +1.45R, лимит 18ч.",
+        "exit_rule": "SL за базой импульса, TP 2.5R на каскаде ликвидаций, 2-ступенчатый Ratchet (+1.35R / +1.80R), лимит 18ч.",
         "target_profile": "Сквиз позиционирования · высокий R:R на каскадных движениях",
     },
     "C3_ENSEMBLE_VOTE_2OF3": {
@@ -181,7 +181,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "desc": "Пробой 20-барного диапазона с одновременным притоком открытого интереса (ΔOI >= +1.2%).",
         "entry_rule": "Пробой локальной базы 15m, сопровождаемый реальным притоком новых денег во фьючерсный OI.",
         "filters_rule": "Прирост OI >= +1.2%, фильтр экстремального встречного фандинга <= 0.05%, живой поток BBO.",
-        "exit_rule": "SL за границей пробитой базы, TP 2.2R, Asymmetric Ratchet +1.45R, удержание до 12ч.",
+        "exit_rule": "SL за границей пробитой базы, TP 2.2R, 2-ступенчатый Ratchet (+1.35R / +1.80R), удержание до 12ч.",
         "target_profile": "Импульс на притоке OI · наблюдение в Demo Lab",
     },
     "S1_TREND_RETEST": {
@@ -193,7 +193,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "desc": "Лимитный ретест пробитого зеркального уровня по тренду с исполнением строго Maker (0.02%).",
         "entry_rule": "Возврат цены к ранее пробитому уровню сопротивления/поддержки и лимитный вход от зоны ретеста.",
         "filters_rule": "Исполнение PostOnly (TTL лимитной заявки 45 мин), R:R Drift Guard <= 0.30%, согласие 1h-тренда.",
-        "exit_rule": "Короткий SL за уровнем ретеста, TP 2.4R, Asymmetric Ratchet +1.45R, макс. время в сделке 18ч.",
+        "exit_rule": "Короткий SL за уровнем ретеста, TP 2.4R, 2-ступенчатый Ratchet (+1.35R / +1.80R), макс. время в сделке 18ч.",
         "target_profile": "Лимитный ретест · низкие комиссии Maker, высокий R:R",
     },
     "B2_DONCHIAN_INTRADAY": {
@@ -624,7 +624,8 @@ class BybitV5DirectController:
             if demo_lab_on and bool(demo_lab_cfg.get('disable_daily_stops_on_demo',False)) and not is_virtual_comp_booster:
                 training_mode=True
             max_daily=int(self.engine.settings.get('risk',{}).get('max_daily_trades',10) or 10)
-            if not training_mode and self.ledger.today_count(since_ts=cutoff_ms/1000.0)>=max_daily:raise ValueError(f'Лимит {max_daily} входов в день')
+            daily_count_prefix='BOOSTER:' if is_virtual_comp_booster else None
+            if not training_mode and self.ledger.today_count(since_ts=cutoff_ms/1000.0,strategy_prefix=daily_count_prefix)>=max_daily:raise ValueError(f'Лимит {max_daily} входов в день')
             acct_bal=self.get_account_summary()['usdt_balance']
             capital=acct_bal if (is_isolated_booster or is_virtual_comp_booster) else min(1000.,acct_bal)
             b_metrics_live=None
@@ -633,8 +634,13 @@ class BybitV5DirectController:
                 if b_metrics_live.get('goal_reached'):raise ValueError('Цель кампании достигнута; новые входы остановлены')
                 capital=min(capital,b_metrics_live['risk_capital_usd'])
             if capital<=0:raise ValueError('Нет подтверждённого капитала')
-            daily=sum(float(c['closedPnl']) for c in self.get_closed_pnl() if int(c['updatedTime'])>=cutoff_ms)
-            upnl=sum(float(p.get('unrealisedPnl') or 0) for p in positions)
+            closed_for_stops=self.get_closed_pnl()
+            if is_virtual_comp_booster:
+                daily=sum(float(c['closedPnl']) for c in closed_for_stops if int(c['updatedTime'])>=cutoff_ms and str(c.get('strategy_id') or '').startswith('BOOSTER:'))
+                upnl=sum(float(p.get('unrealisedPnl') or 0) for p in positions if str(p.get('strategy_id') or '').startswith('BOOSTER:'))
+            else:
+                daily=sum(float(c['closedPnl']) for c in closed_for_stops if int(c['updatedTime'])>=cutoff_ms)
+                upnl=sum(float(p.get('unrealisedPnl') or 0) for p in positions)
             daily_cap_frac=0.08 if is_isolated_booster else (0.045 if is_virtual_comp_booster else 0.03)
             upnl_cap_frac=0.04 if is_isolated_booster else (0.035 if is_virtual_comp_booster else 0.01)
             if not training_mode and upnl<=-capital*upnl_cap_frac:raise ValueError(f'Плавающий убыток > {int(upnl_cap_frac*100)}%: новые входы заблокированы')
@@ -691,8 +697,11 @@ class BybitV5DirectController:
             if is_isolated_booster and b_metrics_live:
                 risk_frac=max(0.01,min(0.045,(float(b_metrics_live.get('effective_risk_pct',4.0))/100.0)*min(1.35,c_w)))
             elif is_virtual_comp_booster and b_metrics_live:
-                # Защита от «тройного сжатия» риска до $2: жёсткий пол 1.0% и потолок 2.5%
-                risk_frac=max(0.010,min(0.025,(float(b_metrics_live.get('effective_risk_pct',1.8))/100.0)*max(0.65,min(1.25,c_w))))
+                # Защита от «тройного сжатия» риска до $2: жёсткий пол 1.0% (или 0.50x в COOLING) и потолок 2.5%
+                is_cooling = str((signal_context or {}).get('cal_status') or '') == 'COOLING'
+                min_w = 0.50 if is_cooling else 0.65
+                min_r = 0.006 if is_cooling else 0.010
+                risk_frac=max(min_r,min(0.025,(float(b_metrics_live.get('effective_risk_pct',1.8))/100.0)*max(min_w,min(1.25,c_w))))
             elif strategy_id.startswith('CORE'):
                 base_core_r=0.015 if (is_t1_core or demo_lab_on) else float(self.engine.settings.get('risk',{}).get('risk_per_trade_pct',0.005) or 0.005)
                 vol_scale=max(0.35,min(1.80,float(((signal_context or {}).get('features') or {}).get('vol_scale',1.0) or 1.0))) if is_t1_core else 1.0
@@ -1578,7 +1587,9 @@ class ControlCenterState:
                                         ctrl.ledger.event("EXIT_SUBMITTED", {"symbol": sym, "side": side, "positionIdx": int(p_idx), "orderId": str(c_res.get("orderId") or ""), "exit_reason": "TIME_STOP"})
                                     except Exception:
                                         pass
-                                self.add_log(f"⏱ [Stagnation Cut] Освобождён слот {sym} ({cur_r_st:+.2f}R после {age_m_st:.0f}м)")
+                                if hasattr(self, "booster") and hasattr(self.booster, "set_symbol_cooldown"):
+                                    self.booster.set_symbol_cooldown(sym, minutes=180)
+                                self.add_log(f"⏱ [Stagnation Cut] Освобождён слот {sym} ({cur_r_st:+.2f}R после {age_m_st:.0f}м, кулдаун 3ч)")
                             continue
 
             if self.regime_guard.time_stop_enabled and not is_be and not any(x in strat_s for x in pure_sltp_keys + ("BOOSTER:",)):
@@ -2008,7 +2019,8 @@ class ControlCenterState:
                     adj_p = max(0.05, min(0.99, raw_p + news_prob_delta + cal_prob_delta))
                     sig["ml_win_probability"] = round(adj_p, 4)
                     sig["news_tag"] = n_mod.get("tag", "")
-                    w_cal = max(0.30, min(1.35, float(mod.get("weight", 1.0) or 1.0)))
+                    raw_w_cal = mod.get("weight", 1.0)
+                    w_cal = 0.0 if (raw_w_cal is not None and float(raw_w_cal) <= 0.0) else max(0.30, min(1.35, float(raw_w_cal if raw_w_cal is not None else 1.0)))
                     sig["cal_weight"] = w_cal
                     sig["cal_status"] = mod.get("status", "ACTIVE")
                     sig["cal_badge"] = mod.get("badge", "")
@@ -2053,7 +2065,14 @@ class ControlCenterState:
                 if not callable(fn):
                     return []
                 try:
-                    return [o for o in (fn() or []) if not is_protective_order(o)]
+                    ords = [dict(o) for o in (fn() or []) if not is_protective_order(o)]
+                    if ords and hasattr(ctrl_obj, "ledger") and hasattr(ctrl_obj.ledger, "strategy_for_order_links"):
+                        s_map = ctrl_obj.ledger.strategy_for_order_links([o.get("orderLinkId") for o in ords])
+                        for o in ords:
+                            lnk = str(o.get("orderLinkId") or "")
+                            if lnk and lnk in s_map:
+                                o["strategy_id"] = s_map[lnk]
+                    return ords
                 except Exception:
                     return []
 
@@ -2064,11 +2083,11 @@ class ControlCenterState:
             b_max_pos = int((b_metrics or {}).get("max_positions", 2) or 2)
             is_vcomp_active = bool((b_metrics or {}).get("virtual_compounding", False))
             max_b_slots = min(4, b_max_pos) if is_vcomp_active else (max(b_max_pos, 12) if demo_lab_active else b_max_pos)
-            b_busy_extra = len(booster_entry_orders) if b_ctrl_default is not self.bybit else 0
+            b_busy_extra = len(booster_entry_orders) if b_ctrl_default is not self.bybit else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("BOOSTER:"))
             booster_slots = max(0, max_b_slots - len(booster_pos) - b_busy_extra)
             eff_core_max = max(self.core_max_positions, 8) if demo_lab_active else self.core_max_positions
             core_pos_only = [p for p in (self.bybit.get_positions() if b_ctrl_default is not self.bybit else positions) if str(p.get("strategy_id", "")).startswith("CORE:")]
-            c_busy_extra = len(core_entry_orders) if b_ctrl_default is not self.bybit else 0
+            c_busy_extra = len(core_entry_orders) if b_ctrl_default is not self.bybit else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("CORE:"))
             core_slots = max(0, eff_core_max - len(core_pos_only) - c_busy_extra)
             min_prob = self.core_min_prob_pct / 100.0
             skip_booster_stops = bool(demo_lab_active and demo_lab_cfg_run.get("disable_daily_stops_on_demo", False) and not is_vcomp_active)
@@ -2167,16 +2186,22 @@ class ControlCenterState:
                         continue
                     sizing = self.booster.calculate_order_qty(float(sig["entry_price"]), float(sig["stop_loss"]), b_sizing_metrics)
                     tier_mult = self._booster_tier_multiplier(strat_code)
-                    w_mult = max(0.65, min(1.25, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
+                    is_cooling_b = str(sig.get("cal_status") or "") == "COOLING"
+                    min_w_b = 0.50 if is_cooling_b else 0.65
+                    w_mult = max(min_w_b, min(1.25, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
                     coarse_mult = max(0.60, min(1.0, float(((sig.get("features") or {}).get("coarse_regime_mult", 1.0)) or 1.0)))
-                    eff_mult = max(0.60, min(1.25, w_mult * coarse_mult))
+                    eff_mult = max(min_w_b if is_cooling_b else 0.60, min(1.25, w_mult * coarse_mult))
+                    if is_vcomp_active and not is_cooling_b:
+                        base_eff_r = float((b_sizing_metrics or {}).get("effective_risk_pct", 1.8) or 1.8)
+                        if base_eff_r > 0 and base_eff_r * eff_mult < 1.0:
+                            eff_mult = min(1.25, 1.0 / base_eff_r)
                     adj_qty = round(sizing["qty_coins"] * eff_mult, 6)
                     b_otype = sig.get("order_type") if sig.get("order_type") in ("Market", "Limit") else "Limit"
                     r = b_ctrl.place_order(
                         sig["symbol"], side, b_otype, adj_qty,
                         float(sig["entry_price"]), float(sig.get("take_profit") or sig["take_profit_2"]), float(sig["stop_loss"]),
                         sizing["leverage"], False, strategy_id="BOOSTER:" + strat_code,
-                        signal_context={"signal_id": sig.get("signal_id", ""), "signal_created_ms": sig.get("signal_created_ms", 0), "features": sig.get("features", {}), "ml_score": sig.get("ml_win_probability"), "cal_weight": w_mult, "version": getattr(self, "release_manifest", {}).get("version", DEFAULT_RELEASE_VERSION)}
+                        signal_context={"signal_id": sig.get("signal_id", ""), "signal_created_ms": sig.get("signal_created_ms", 0), "features": sig.get("features", {}), "ml_score": sig.get("ml_win_probability"), "cal_weight": w_mult, "cal_status": sig.get("cal_status", "ACTIVE"), "version": getattr(self, "release_manifest", {}).get("version", DEFAULT_RELEASE_VERSION)}
                     )
                     if not r.get("ok"):
                         _log_demo_decision(b_ctrl, sig, "BOOSTER", "REJECTED", str(r.get("retMsg", "Ошибка биржи")))
@@ -2421,7 +2446,8 @@ class ControlCenterState:
         booster_open_cnt = sum(1 for p in positions if str(p.get("strategy_id", "")).startswith("BOOSTER:"))
         core_eff_max = max(self.core_max_positions, 8) if demo_lab_on else self.core_max_positions
         booster_cfg_max = int(booster_metrics.get("max_positions", 2) or 2)
-        booster_eff_max = max(booster_cfg_max, 12) if demo_lab_on else booster_cfg_max
+        is_vcomp_ui = bool(booster_metrics.get("virtual_compounding", False))
+        booster_eff_max = min(4, booster_cfg_max) if is_vcomp_ui else (max(booster_cfg_max, 12) if demo_lab_on else booster_cfg_max)
         max_conc_cfg = int(demo_lab_cfg_st.get("max_concurrent_positions", 20) or 20) if demo_lab_on else (core_eff_max + booster_eff_max)
         effective_limits = {
             "demo_lab_enabled": demo_lab_on,
@@ -2442,7 +2468,11 @@ class ControlCenterState:
             "portfolio_risk_excluded_count": int(port_risk_info["excluded_count"]),
             "portfolio_risk_cap_pct": port_risk_cap_pct,
             "portfolio_risk_cap_usd": round(port_cap_usd * (port_risk_cap_pct / 100.0), 2),
-            "capital_note": "Расчётный капитал $1,000/страт. (общий Demo-счёт)" if (demo_lab_on and shared_acc) else "Изолированный расчёт капитала",
+            "capital_note": (
+                f"Разгон: вирт. компаундинг ${float(booster_metrics.get('virtual_equity_usd', 1000.0)):.0f} (макс. {booster_eff_max} поз.) · Core: общий Demo-счёт"
+                if (is_vcomp_ui and shared_acc)
+                else ("Расчётный капитал $1,000/страт. (общий Demo-счёт)" if (demo_lab_on and shared_acc) else "Изолированный расчёт капитала")
+            ),
         }
         order_counts = {
             "positions": len(positions),

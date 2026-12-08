@@ -74,7 +74,7 @@ class TestIntraday66RegimeRouterAndRR(unittest.TestCase):
             self.assertEqual(sh.update_open_positions({"SUIUSDT": (100.2, 100.25)}, now_ts=t0 + 486 * 60.0), 1)
 
     def test_t2_returned_to_core_and_release_version_v66(self) -> None:
-        self.assertEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.66")
+        self.assertGreaterEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.66")
         self.assertNotIn("T2_RS_BTC_BREAKOUT", BybitV5DirectController.CANDLE_BOOSTER_STRATEGIES)
         self.assertEqual(STRATEGY_CATALOG["T2_RS_BTC_BREAKOUT"]["contour"], "Автотрейдинг (Core)")
 

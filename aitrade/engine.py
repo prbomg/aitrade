@@ -388,8 +388,9 @@ class AITradeCombineEngine:
                     active_coin = ctx.screener.passed or float(ctx.screener.rvol or 0.0) >= 0.6
 
                     if is_fresh_1h and active_coin:
-                        # MR1_EXTREME_FLUSH: работает в режиме RANGE/TRANSITION, автоматически спит в сильном 4h тренде (ADX_4h >= 22)
-                        if regime_4h != "TREND":
+                        # MR1_EXTREME_FLUSH: работает в RANGE/TRANSITION, а в 4h TREND допускается только при экстремальном фандинге (каскад ликвидаций)
+                        mr1_fr_override = abs(float(ctx.screener.funding_rate or 0.0)) >= 0.00025
+                        if regime_4h != "TREND" or mr1_fr_override:
                             diag["MR1_EXTREME_FLUSH"]["eligible_window"] = True
                             diag["MR1_EXTREME_FLUSH"]["pairs_checked"] += 1
                             mr1_sig = generate_extreme_flush_mr_signal(
@@ -403,7 +404,7 @@ class AITradeCombineEngine:
                             )
                             if mr1_sig is not None:
                                 sym_signals.append(mr1_sig)
-                        else:
+                        elif diag["MR1_EXTREME_FLUSH"]["pairs_checked"] == 0:
                             diag["MR1_EXTREME_FLUSH"]["idle_reason"] = f"4h Regime Router: тренд (ADX_4h={adx_4h_val:.1f} >= 22) — MR1 отключён"
 
                         diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["eligible_window"] = True
@@ -492,7 +493,7 @@ class AITradeCombineEngine:
                             )
                             if b4_sig is not None:
                                 sym_signals.append(b4_sig)
-                        else:
+                        elif diag["B4_ORB_SESSION_BREAKOUT"]["pairs_checked"] == 0:
                             diag["B4_ORB_SESSION_BREAKOUT"]["idle_reason"] = f"4h Regime Router: боковик (ADX_4h={adx_4h_val:.1f} < 20) — B4 на паузе"
 
                     diag["B5_OI_TREND_EXPANSION"]["eligible_window"] = True
@@ -517,7 +518,7 @@ class AITradeCombineEngine:
                         booster_in_play_pairs += 1
                         diag["S1_TREND_RETEST"]["eligible_window"] = True
                         diag["S1_TREND_RETEST"]["pairs_checked"] += 1
-                        if not in_weekend_chop:
+                        if not in_weekend_chop and regime_4h != "RANGE":
                             diag["B1_SQUEEZE_BREAKOUT"]["eligible_window"] = True
                             diag["B1_SQUEEZE_BREAKOUT"]["pairs_checked"] += 1
                     if sym in autotrade_set and in_liquid_hours:
@@ -619,7 +620,12 @@ class AITradeCombineEngine:
                             evaluate_and_bucket(c3_sig, ctx)
 
         # 3) Рукав B Автотрейдинга: кросс-секционный «Моментум + Фандинг» (только в ликвидные часы UTC)
-        if in_liquid_hours and len(h1_autotrade) >= 2 and self.settings.get("strategy_mode", "s1_s3") != "legacy":
+        if (
+            "AUTOTRADE_MOMENTUM_FUNDING" not in paused_set
+            and in_liquid_hours
+            and len(h1_autotrade) >= 2
+            and self.settings.get("strategy_mode", "s1_s3") != "legacy"
+        ):
             diag["AUTOTRADE_MOMENTUM_FUNDING"]["eligible_window"] = True
             diag["AUTOTRADE_MOMENTUM_FUNDING"]["pairs_checked"] = len(h1_autotrade)
             mom_sigs = generate_momentum_funding_signals(h1_autotrade, fr_autotrade, top_n=1)

@@ -117,9 +117,9 @@ class LiveShadowEngine:
 
     @contextmanager
     def _connect(self):
-        c = sqlite3.connect(self.db_path, timeout=10)
+        c = sqlite3.connect(self.db_path, timeout=30)
         try:
-            c.execute("PRAGMA busy_timeout=10000")
+            c.execute("PRAGMA busy_timeout=30000")
             with c:
                 yield c
         finally:
@@ -273,7 +273,7 @@ class LiveShadowEngine:
                             new_sl = max(new_sl, exit_mkt - trail_dist)
                         if new_sl > sl_px + 1e-9:
                             sl_px = new_sl
-                            conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
+                            conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 8), tid))
                     elif side == "Sell":
                         new_sl = sl_px
                         if exit_mkt <= entry_px - ratchet_r * init_sl_dist and new_sl > entry_px:
@@ -284,7 +284,7 @@ class LiveShadowEngine:
                             new_sl = min(new_sl, exit_mkt + trail_dist)
                         if new_sl < sl_px - 1e-9:
                             sl_px = new_sl
-                            conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 6), tid))
+                            conn.execute("UPDATE shadow_trades SET sl_px=? WHERE id=?", (round(new_sl, 8), tid))
                 reason = ""
                 exit_px = 0.0
                 if side == "Buy":
@@ -302,10 +302,11 @@ class LiveShadowEngine:
                         reason = "TP"
                         exit_px = min(exit_mkt, tp_px)
 
+                is_be_shadow = (sl_px >= entry_px) if side == "Buy" else (0 < sl_px <= entry_px)
                 if not reason and max_hold_min > 0 and (ts - opened_ts) >= max_hold_min * 60.0:
                     reason = "TIME_STOP"
                     exit_px = exit_mkt * (1.0 - self.SLIPPAGE_RATE if side == "Buy" else 1.0 + self.SLIPPAGE_RATE)
-                elif not reason and str(strat_id or "") in ("B4_ORB_SESSION_BREAKOUT", "B6_EMA_PULLBACK_TREND") and init_sl_dist > 1e-9:
+                elif not reason and not is_be_shadow and str(strat_id or "") in ("B4_ORB_SESSION_BREAKOUT", "B6_EMA_PULLBACK_TREND") and init_sl_dist > 1e-9:
                     stag_min = 480.0 if str(strat_id or "") == "B6_EMA_PULLBACK_TREND" else 360.0
                     if (ts - opened_ts) >= stag_min * 60.0:
                         cur_r = ((exit_mkt - entry_px) / init_sl_dist) if side == "Buy" else ((entry_px - exit_mkt) / init_sl_dist)

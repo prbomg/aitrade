@@ -152,7 +152,7 @@ class TestIntraday60StrategyAndPipelineUpgrades(unittest.TestCase):
                 [],
             ])
             acts_15r = spm.audit_and_protect_open_positions()
-            self.assertTrue(any(a.get("action") == "RATCHET_BE+0.15R" for a in acts_15r))
+            self.assertTrue(any(a.get("action") == "RATCHET_BE+0.20R" for a in acts_15r))
 
 
 if __name__ == "__main__":
