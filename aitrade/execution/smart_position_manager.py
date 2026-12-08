@@ -352,9 +352,11 @@ class SmartPositionManager:
                 feats = ((intent.get("signal_context") or {}).get("features") or {})
                 if is_4h_swing:
                     atr_raw = float(feats.get("atr4h") or feats.get("atr1h") or feats.get("atr15") or 0.0)
+                    atr_pct_fb = float(feats.get("atr_4h_pct") or feats.get("atr_15m_pct") or 0.0)
                 else:
                     atr_raw = float(feats.get("atr15") or feats.get("atr1h") or feats.get("atr4h") or 0.0)
-                atr15_pct = (atr_raw / avg * 100.0) if (atr_raw > 0 and avg > 0) else float(feats.get("atr_15m_pct") or 0.0)
+                    atr_pct_fb = float(feats.get("atr_15m_pct") or feats.get("atr_4h_pct") or 0.0)
+                atr15_pct = (atr_raw / avg * 100.0) if (atr_raw > 0 and avg > 0) else atr_pct_fb
                 # Asymmetric Ratchet Protection (v66):
                 # - Быстрый Разгон (B1/B4/B5/B6/B7/S1): +1.35R -> BE+0.20R; +1.80R -> lock +1.0R; +2.2R -> trailing.
                 # - Core интрадей: +1.45R -> BE+0.20R; +2.2R -> trailing.

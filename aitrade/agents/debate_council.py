@@ -127,7 +127,8 @@ class MultiAgentDebateCouncil:
                     f"E[R]={signal.expected_return_pct:+.2f}%, DI={signal.dissimilarity_index:.2f})"
                 )
             if not reasons:
-                reasons.append("отклонено предыдущим риск-фильтром")
+                prev_reason = str(signal.debate_summary or "").strip()
+                reasons.append(prev_reason if prev_reason else "отклонено предыдущим риск-фильтром")
             summary_parts.append(f"Вердикт судьи: ОТКЛОНЕНО ({'; '.join(reasons)}).")
         else:
             summary_parts.append(

@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.68"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.69"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -587,6 +587,7 @@ class BybitV5DirectController:
     def _place_checked(self,symbol,side,order_type,qty,price,tp,sl,leverage,split_tp,strategy_id,signal_context=None):
         intent_id=None
         submitted=False
+        used_chaser=False
         try:
             if self.base_url!='https://api-demo.bybit.com':raise ValueError('Mainnet заблокирован до отдельной проверки')
             owner=getattr(self,'owner',None)
@@ -671,7 +672,8 @@ class BybitV5DirectController:
                     raise ValueError(f'Экстремальный фандинг против стороны входа > {fr_cap*100:.2f}%')
                 if strategy_id.startswith('BOOSTER'):
                     self._verify_booster_ws_warmup(owner, symbol, strategy_id, bbo_from_ws=bbo_from_ws, demo_lab_on=demo_lab_on)
-                entry_ords_g = [dict(o) for o in orders if not is_protective_order(o)]
+                pos_syms_g = {str(p.get("symbol") or "") for p in positions}
+                entry_ords_g = [dict(o) for o in orders if not is_protective_order(o) and str(o.get("symbol") or "") not in pos_syms_g]
                 if entry_ords_g and hasattr(self.ledger, "strategy_for_order_links"):
                     s_map_g = self.ledger.strategy_for_order_links([o.get("orderLinkId") for o in entry_ords_g])
                     for o in entry_ords_g:
@@ -753,7 +755,9 @@ class BybitV5DirectController:
             hedge=any(int(p.get('positionIdx') or 0)>0 for p in modes)
             idx=(1 if side=='Buy' else 2) if hedge else 0
             chaser=getattr(self,'chaser',None)
+            used_chaser=False
             if chaser and chaser.enabled and order_type=='Market':
+                used_chaser=True
                 submitted=True
                 result=chaser.execute_chased_entry(symbol,side,qty,ref,tp,sl,leverage,split_tp,intent_id,idx)
             else:
@@ -777,7 +781,13 @@ class BybitV5DirectController:
             self.ledger.finish(intent_id,result.get('status','PENDING'),result)
             return result
         except Exception as exc:
-            uncertain=submitted or (isinstance(exc,ExchangeError) and exc.uncertain)
+            is_chaser_preflight_reject = (
+                used_chaser
+                and intent_id
+                and not (isinstance(exc, ExchangeError) and exc.uncertain)
+                and not self.ledger.orders_for(intent_id)
+            )
+            uncertain=(submitted and not is_chaser_preflight_reject) or (isinstance(exc,ExchangeError) and exc.uncertain)
             if intent_id:self.ledger.finish(intent_id,'UNCERTAIN' if uncertain else 'REJECTED',{'error':str(exc)[:200]})
             sig_id_err=str((signal_context or {}).get('signal_id') or '').strip() if isinstance(signal_context,dict) else ''
             self.ledger.event('ENTRY_BLOCKED',{'symbol':symbol,'strategy':strategy_id,'signal_id':sig_id_err,'reason':str(exc)[:200]})
@@ -2092,11 +2102,21 @@ class ControlCenterState:
             b_max_pos = int((b_metrics or {}).get("max_positions", 2) or 2)
             is_vcomp_active = bool((b_metrics or {}).get("virtual_compounding", False))
             max_b_slots = min(4, b_max_pos) if is_vcomp_active else (max(b_max_pos, 12) if demo_lab_active else b_max_pos)
-            b_busy_extra = len(booster_entry_orders) if b_ctrl_default is not self.bybit else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("BOOSTER:"))
+            booster_pos_syms = {str(p.get("symbol") or "") for p in booster_pos}
+            b_busy_extra = (
+                sum(1 for o in booster_entry_orders if str(o.get("symbol") or "") not in booster_pos_syms)
+                if b_ctrl_default is not self.bybit
+                else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("BOOSTER:") and str(o.get("symbol") or "") not in booster_pos_syms)
+            )
             booster_slots = max(0, max_b_slots - len(booster_pos) - b_busy_extra)
             eff_core_max = max(self.core_max_positions, 8) if demo_lab_active else self.core_max_positions
             core_pos_only = [p for p in (self.bybit.get_positions() if b_ctrl_default is not self.bybit else positions) if str(p.get("strategy_id", "")).startswith("CORE:")]
-            c_busy_extra = len(core_entry_orders) if b_ctrl_default is not self.bybit else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("CORE:"))
+            core_pos_syms = {str(p.get("symbol") or "") for p in core_pos_only}
+            c_busy_extra = (
+                sum(1 for o in core_entry_orders if str(o.get("symbol") or "") not in core_pos_syms)
+                if b_ctrl_default is not self.bybit
+                else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("CORE:") and str(o.get("symbol") or "") not in core_pos_syms)
+            )
             core_slots = max(0, eff_core_max - len(core_pos_only) - c_busy_extra)
             min_prob = self.core_min_prob_pct / 100.0
             skip_booster_stops = bool(demo_lab_active and demo_lab_cfg_run.get("disable_daily_stops_on_demo", False) and not is_vcomp_active)
@@ -2181,7 +2201,10 @@ class ControlCenterState:
                                 self.strategy_funnel.record_guard_block(strat_code, cd_msg)
                             self.add_log("⏳ [Кулдаун после стопа] Пропуск " + sig["symbol"] + ": еще " + str(cd_left) + " мин")
                             continue
-                    b_guard_pos = (list(b_ctrl.get_positions()) + list(_open_entry_orders(b_ctrl))) if b_ctrl is not self.bybit else (list(positions) + list(core_entry_orders))
+                    b_raw_pos = list(b_ctrl.get_positions()) if b_ctrl is not self.bybit else list(positions)
+                    b_raw_ords = list(_open_entry_orders(b_ctrl)) if b_ctrl is not self.bybit else list(core_entry_orders)
+                    b_pos_syms_g = {str(p.get("symbol") or "") for p in b_raw_pos}
+                    b_guard_pos = b_raw_pos + [o for o in b_raw_ords if str(o.get("symbol") or "") not in b_pos_syms_g]
                     try:
                         allowed, guard_msg = self.regime_guard.can_open_position(sig["symbol"], side, b_guard_pos, ws_sum, strategy_id="BOOSTER:" + strat_code)
                     except TypeError:

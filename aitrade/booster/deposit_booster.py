@@ -437,9 +437,11 @@ class DepositBoosterManager:
     def calculate_order_qty(self, entry_price: float, stop_loss: float, metrics: Dict[str, Any]) -> Dict[str, Any]:
         if entry_price <= 0:
             raise ValueError("Нет достоверной цены для расчёта позиции")
-        risk_usd = float(metrics.get("effective_risk_usd", 10.0) or 10.0)
+        raw_risk = metrics.get("effective_risk_usd")
+        risk_usd = max(0.0, float(10.0 if raw_risk is None else raw_risk))
         lev = int(metrics.get("recommended_leverage", 4) or 4)
-        live_eq = max(0.0, float(metrics.get("live_equity", 1000.0) or 1000.0))
+        raw_eq = metrics.get("live_equity")
+        live_eq = max(0.0, float(1000.0 if raw_eq is None else raw_eq))
 
         sl_dist_pct = abs(entry_price - stop_loss) / entry_price if stop_loss > 0 else 0.014
         if stop_loss <= 0 or sl_dist_pct <= 0:
