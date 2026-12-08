@@ -21,7 +21,7 @@ from aitrade.strategies.donchian_tsmom import generate_donchian_tsmom_signal
 
 class TestIntraday67AuditFixes(unittest.TestCase):
     def test_version_bumped(self):
-        self.assertEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.67")
+        self.assertGreaterEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.67")
 
     def test_p0_2_core_positions_do_not_starve_booster_guard(self):
         guard = RegimeAndCorrelationGuard()

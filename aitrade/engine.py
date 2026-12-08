@@ -288,11 +288,21 @@ class AITradeCombineEngine:
                     pass
             sig.features.setdefault("adx_1h", float(ctx.screener.adx_1h or 0.0))
 
-            # Entry Drift Guard: если живая цена уже ушла > 0.35R в сторону TP до входа — R:R деградировал
+            # Entry Drift Guard: для Market/немедленных входов проверяем уход живой цены от close сигнального бара (> 0.35R);
+            # пассивные ретест-лимитки (S1_TREND_RETEST) намеренно стоят на уровне ретеста и сохраняют полный R:R.
             live_mid = float(ctx.orderbook.mid_price or 0.0)
             sl_dist_sig = abs(float(sig.entry_price) - float(sig.stop_loss))
-            if live_mid > 0 and sl_dist_sig > 1e-9:
-                drift_toward_tp = (live_mid - sig.entry_price) if sig.side == "Buy" else (sig.entry_price - live_mid)
+            if live_mid > 0 and sl_dist_sig > 1e-9 and sig.strategy_id != "S1_TREND_RETEST":
+                tf_s = str(sig.timeframe or "")
+                bar_ref_px = float(sig.entry_price)
+                if sig.order_type == "Market" or abs(live_mid - float(sig.entry_price)) / live_mid < 0.0008:
+                    if tf_s in ("240", "4h") and ctx.candles_4h:
+                        bar_ref_px = float(ctx.candles_4h[-1].close)
+                    elif tf_s in ("60", "1h") and ctx.candles_1h:
+                        bar_ref_px = float(ctx.candles_1h[-1].close)
+                    elif ctx.candles_15m:
+                        bar_ref_px = float(ctx.candles_15m[-1].close)
+                drift_toward_tp = (live_mid - bar_ref_px) if sig.side == "Buy" else (bar_ref_px - live_mid)
                 if drift_toward_tp > 0.35 * sl_dist_sig:
                     sig.debate_verdict = "REJECTED"
                     sig.debate_summary += f" [EntryDrift: цена ушла на +{drift_toward_tp / sl_dist_sig:.2f}R от сигнала]"

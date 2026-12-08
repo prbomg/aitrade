@@ -269,7 +269,7 @@ class Ledger:
         return 'UNATTRIBUTED'
 
     def clear_intent_if_absent(self, intent_id):
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             c.execute(
                 "UPDATE intents SET status='RESET_CLEARED' WHERE environment=? AND id=? AND status IN ('SUBMITTING','UNCERTAIN')",
                 (self.environment, intent_id),
@@ -285,7 +285,7 @@ class Ledger:
         now = time.time()
         log_cutoff = now - max(1, int(max_log_age_days)) * 86400.0
         dec_cutoff = now - max(1, int(max_decision_age_days)) * 86400.0
-        with self.connect() as c:
+        with self.connect(write=True) as c:
             cur1 = c.execute("DELETE FROM events WHERE kind='LOG' AND ts < ?", (log_cutoff,))
             cur2 = c.execute("DELETE FROM events WHERE kind='SIGNAL_DECISION' AND ts < ?", (dec_cutoff,))
             return int((cur1.rowcount or 0) + (cur2.rowcount or 0))

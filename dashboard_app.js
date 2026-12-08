@@ -2221,7 +2221,7 @@ function renderStrategyDetail(d) {
         const p = t.closed_pnl_usd;
         const r = t.realized_r;
         const er = String(t.exit_reason || "").trim();
-        const isRatchet = (er === "SL" || er === "TRAILING") && p != null && Number(p) > 0;
+        const isRatchet = er === "RATCHET_BE" || ((er === "SL" || er === "TRAILING") && p != null && Number(p) > 0);
         const erLbl = isRatchet ? "RATCHET_BE" : er;
         const erBadge = !er ? "—" : ("<span class=\"badge " + ((er === "TP" || isRatchet) ? "badge-green" : (er === "SL" ? "badge-red" : "badge-amber")) + "\">" + escapeHtml(erLbl) + "</span>");
         const lat = t.fill_latency_ms == null ? "—" : (t.fill_latency_ms >= 1000 ? (Number(t.fill_latency_ms / 1000).toFixed(1) + "с") : (t.fill_latency_ms + "мс"));

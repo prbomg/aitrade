@@ -131,5 +131,7 @@ def generate_orb_session_signal(
             "session_open_utc": float(session_start_hour),
             "rvol": round(float(rvol), 3),
             "or_range_pct": round((or_range / entry) * 100.0, 3),
+            "atr15": round(float(atr_15m), 6),
+            "atr_15m_pct": round((atr_15m / entry) * 100.0, 4),
         },
     )

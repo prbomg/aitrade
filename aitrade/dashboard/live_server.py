@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.67"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.68"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -671,10 +671,18 @@ class BybitV5DirectController:
                     raise ValueError(f'Экстремальный фандинг против стороны входа > {fr_cap*100:.2f}%')
                 if strategy_id.startswith('BOOSTER'):
                     self._verify_booster_ws_warmup(owner, symbol, strategy_id, bbo_from_ws=bbo_from_ws, demo_lab_on=demo_lab_on)
+                entry_ords_g = [dict(o) for o in orders if not is_protective_order(o)]
+                if entry_ords_g and hasattr(self.ledger, "strategy_for_order_links"):
+                    s_map_g = self.ledger.strategy_for_order_links([o.get("orderLinkId") for o in entry_ords_g])
+                    for o in entry_ords_g:
+                        lnk_g = str(o.get("orderLinkId") or "")
+                        if lnk_g and lnk_g in s_map_g:
+                            o["strategy_id"] = s_map_g[lnk_g]
+                guard_items = list(positions) + entry_ords_g
                 try:
-                    permitted,reason=owner.regime_guard.can_open_position(symbol,side,positions,owner.ws_hub.get_summary(),strategy_id=strategy_id)
+                    permitted,reason=owner.regime_guard.can_open_position(symbol,side,guard_items,owner.ws_hub.get_summary(),strategy_id=strategy_id)
                 except TypeError:
-                    permitted,reason=owner.regime_guard.can_open_position(symbol,side,positions,owner.ws_hub.get_summary())
+                    permitted,reason=owner.regime_guard.can_open_position(symbol,side,guard_items,owner.ws_hub.get_summary())
                 if not permitted:raise ValueError(reason)
             else:raise ValueError('Нет подтвержденного потока рынка')
             max_dev=0.05 if order_type=='Limit' else (0.012 if (is_t1_core or demo_lab_on) else 0.003)
@@ -697,10 +705,11 @@ class BybitV5DirectController:
             if is_isolated_booster and b_metrics_live:
                 risk_frac=max(0.01,min(0.045,(float(b_metrics_live.get('effective_risk_pct',4.0))/100.0)*min(1.35,c_w)))
             elif is_virtual_comp_booster and b_metrics_live:
-                # Защита от «тройного сжатия» риска до $2: жёсткий пол 1.0% (или 0.50x в COOLING) и потолок 2.5%
+                # Защита от «тройного сжатия» риска до $2: жёсткий пол 1.0% (но не перебиваем 8% DD damper и COOLING)
                 is_cooling = str((signal_context or {}).get('cal_status') or '') == 'COOLING'
+                is_damper = bool(b_metrics_live.get('near_floor_protection', False))
                 min_w = 0.50 if is_cooling else 0.65
-                min_r = 0.006 if is_cooling else 0.010
+                min_r = 0.006 if (is_cooling or is_damper) else 0.010
                 risk_frac=max(min_r,min(0.025,(float(b_metrics_live.get('effective_risk_pct',1.8))/100.0)*max(min_w,min(1.25,c_w))))
             elif strategy_id.startswith('CORE'):
                 base_core_r=0.015 if (is_t1_core or demo_lab_on) else float(self.engine.settings.get('risk',{}).get('risk_per_trade_pct',0.005) or 0.005)
@@ -2191,7 +2200,7 @@ class ControlCenterState:
                     w_mult = max(min_w_b, min(1.25, float(sig.get("cal_weight", 1.0) or 1.0) * tier_mult))
                     coarse_mult = max(0.60, min(1.0, float(((sig.get("features") or {}).get("coarse_regime_mult", 1.0)) or 1.0)))
                     eff_mult = max(min_w_b if is_cooling_b else 0.60, min(1.25, w_mult * coarse_mult))
-                    if is_vcomp_active and not is_cooling_b:
+                    if is_vcomp_active and not is_cooling_b and not bool((b_sizing_metrics or {}).get("near_floor_protection", False)):
                         base_eff_r = float((b_sizing_metrics or {}).get("effective_risk_pct", 1.8) or 1.8)
                         if base_eff_r > 0 and base_eff_r * eff_mult < 1.0:
                             eff_mult = min(1.25, 1.0 / base_eff_r)
@@ -2469,7 +2478,7 @@ class ControlCenterState:
             "portfolio_risk_cap_pct": port_risk_cap_pct,
             "portfolio_risk_cap_usd": round(port_cap_usd * (port_risk_cap_pct / 100.0), 2),
             "capital_note": (
-                f"Разгон: вирт. компаундинг ${float(booster_metrics.get('virtual_equity_usd', 1000.0)):.0f} (макс. {booster_eff_max} поз.) · Core: общий Demo-счёт"
+                f"Разгон: вирт. компаундинг ${float(booster_metrics.get('current_equity', booster_metrics.get('live_equity', 1000.0))):.0f} (макс. {booster_eff_max} поз.) · Core: общий Demo-счёт"
                 if (is_vcomp_ui and shared_acc)
                 else ("Расчётный капитал $1,000/страт. (общий Demo-счёт)" if (demo_lab_on and shared_acc) else "Изолированный расчёт капитала")
             ),

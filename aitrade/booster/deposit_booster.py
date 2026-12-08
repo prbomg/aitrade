@@ -114,7 +114,9 @@ class DepositBoosterManager:
     def reset_challenge(self, start_equity: float = 1000.0, target_equity: float = 10000.0) -> Dict[str, Any]:
         with self._lock:
             keep_iso = bool(self.state.get("isolated_subaccount", False))
+            keep_vcomp = bool(self.state.get("virtual_compounding_enabled", False))
             self.state = self._default_state(isolated_subaccount=keep_iso)
+            self.state["virtual_compounding_enabled"] = keep_vcomp
             self.state["start_equity"] = float(start_equity or 1000.0)
             self.state["target_equity"] = float(target_equity or 10000.0)
             self.state["high_water_mark"] = self.state["start_equity"]
@@ -437,7 +439,7 @@ class DepositBoosterManager:
             raise ValueError("Нет достоверной цены для расчёта позиции")
         risk_usd = float(metrics.get("effective_risk_usd", 10.0) or 10.0)
         lev = int(metrics.get("recommended_leverage", 4) or 4)
-        live_eq = float(metrics.get("live_equity", 1000.0) or 1000.0)
+        live_eq = max(0.0, float(metrics.get("live_equity", 1000.0) or 1000.0))
 
         sl_dist_pct = abs(entry_price - stop_loss) / entry_price if stop_loss > 0 else 0.014
         if stop_loss <= 0 or sl_dist_pct <= 0:

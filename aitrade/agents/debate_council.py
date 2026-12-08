@@ -73,10 +73,19 @@ class MultiAgentDebateCouncil:
         conflict_blocked = False
         reject_note = ""
         sid_u = str(signal.strategy_id or "").upper()
-        is_breakout_like = any(
-            k in sid_u for k in ("BREAKOUT", "TSMOM", "IMPULSE", "EXPANSION", "TREND_4H", "COMBO")
+        is_4h_swing = str(signal.timeframe) in ("240", "4h") or any(k in sid_u for k in ("TSMOM", "TREND_4H"))
+        is_breakout_like = (not is_4h_swing) and any(
+            k in sid_u for k in ("BREAKOUT", "IMPULSE", "EXPANSION", "COMBO")
         )
         is_range_mr = ("RANGE" in sid_u or ("MR" in sid_u and "MR1_EXTREME_FLUSH" not in sid_u))
+        # После сброса сессионного VWAP в 00:00 UTC первые 3 часа std зажат min_std=0.35% — расширяем порог до 3.5σ
+        vwap_chase_lim = 2.6
+        if ctx.candles_15m:
+            last_ts_ms = int(getattr(ctx.candles_15m[-1], "timestamp", 0) or 0)
+            if last_ts_ms > 0:
+                utc_hour = int((last_ts_ms // 3_600_000) % 24)
+                if utc_hour < 3:
+                    vwap_chase_lim = 3.5
 
         if ctx.micro.liquidity_behavior_index < 0.55:
             conflict_blocked = True
@@ -88,7 +97,7 @@ class MultiAgentDebateCouncil:
             conflict_blocked = True
             reject_note = f"Запрет контртренда против сильного импульса ADX(1H)={ctx.screener.adx_1h:.1f}"
         elif is_breakout_like and (
-            (is_long and vwap_z >= 2.6) or (not is_long and vwap_z <= -2.6)
+            (is_long and vwap_z >= vwap_chase_lim) or (not is_long and vwap_z <= -vwap_chase_lim)
         ):
             conflict_blocked = True
             reject_note = f"Анти-чейзинг: вход в пробой на экстремальном растяжении VWAP ({vwap_z:+.2f}σ)"

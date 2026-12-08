@@ -535,12 +535,11 @@ class WalkForwardMetaLabeler:
 
         if SKLEARN_AVAILABLE:
             try:
+                from sklearn.pipeline import Pipeline
+
                 X_np = np.asarray(X_train, dtype=float)
                 y_np = np.asarray([int(v > 0.5) for v in y_train], dtype=int)
                 x_np = np.asarray([x_new], dtype=float)
-                scaler = StandardScaler()
-                X_sc = scaler.fit_transform(X_np)
-                x_sc = scaler.transform(x_np)
                 if LIGHTGBM_AVAILABLE:
                     base_clf = LGBMClassifier(
                         n_estimators=60,
@@ -554,15 +553,17 @@ class WalkForwardMetaLabeler:
                 else:
                     base_clf = LogisticRegression(C=0.5, max_iter=300, random_state=42)
                     backend = "sklearn_logreg_calibrated"
+                # Pipeline гарантирует, что StandardScaler обучается строго внутри каждого train-фолда (без leakage)
+                pipe = Pipeline([("scaler", StandardScaler()), ("clf", base_clf)])
                 splits = purged_kfold_splits(intervals, n_splits=5, embargo_pct=0.01)
                 valid_cv = [(tr, te) for tr, te in splits if len(set(y_np[tr])) >= 2]
                 if len(valid_cv) >= 2:
-                    cal = CalibratedClassifierCV(base_clf, method="sigmoid", cv=valid_cv)
-                    cal.fit(X_sc, y_np)
-                    prob = float(cal.predict_proba(x_sc)[0][1])
+                    cal = CalibratedClassifierCV(pipe, method="sigmoid", cv=valid_cv)
+                    cal.fit(X_np, y_np)
+                    prob = float(cal.predict_proba(x_np)[0][1])
                 else:
-                    base_clf.fit(X_sc, y_np)
-                    prob = float(base_clf.predict_proba(x_sc)[0][1])
+                    pipe.fit(X_np, y_np)
+                    prob = float(pipe.predict_proba(x_np)[0][1])
                 return round(max(0.02, min(0.98, prob)), 4), backend
             except Exception:
                 pass
@@ -624,10 +625,13 @@ class WalkForwardMetaLabeler:
 
         lx, ly, lr, li = self._load_ledger_closed_samples(signal.strategy_id, signal.side)
         if lx:
-            X_train = (X_train + lx)[-1000:]
-            y_train = (y_train + ly)[-1000:]
-            ret_train = (ret_train + lr)[-1000:]
-            intervals = (intervals + li)[-1000:]
+            combined = list(zip(X_train + lx, y_train + ly, ret_train + lr, intervals + li))
+            combined.sort(key=lambda item: (item[3][0], item[3][1]))
+            combined = combined[-1000:]
+            X_train = [item[0] for item in combined]
+            y_train = [item[1] for item in combined]
+            ret_train = [item[2] for item in combined]
+            intervals = [item[3] for item in combined]
 
         signal.features["ml_live_ledger_samples"] = len(lx)
         x_new = self._feature_vector(ctx.candles_15m)

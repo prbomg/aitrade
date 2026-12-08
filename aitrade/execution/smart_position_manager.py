@@ -199,10 +199,11 @@ class SmartPositionManager:
         if float(qty_str) < spec["min_qty"] or tp_price <= 0:
             return {"ok": True, "skipped": True, "orderId": ""}
         tick = float(spec["tick_size"])
-        # 1 тик внутрь от Market TP: для Long (Sell close) чуть ниже TP, для Short (Buy close) чуть выше TP
-        maker_tp_px = (tp_price - tick) if close_side == "Sell" else (tp_price + tick)
-        if maker_tp_px <= 0:
-            maker_tp_px = tp_price
+        # 1 тик внутрь от Market TP через Decimal (без артефактов бинарного float вроде 100.3 - 0.1 -> 100.19999999999999)
+        tp_dec = Decimal(str(tp_price))
+        tick_dec = Decimal(str(spec["tick_size"]))
+        maker_tp_dec = (tp_dec - tick_dec) if close_side == "Sell" else (tp_dec + tick_dec)
+        maker_tp_px = float(maker_tp_dec) if maker_tp_dec > 0 else tp_price
         px_str = self.fmt_step(maker_tp_px, tick, round_down=(close_side == "Sell"), round_up=(close_side == "Buy"))
         body = {
             "category": "linear",
@@ -324,7 +325,8 @@ class SmartPositionManager:
                                     record["maker_tp_order"] = mr["orderId"]
                                     actions.append({"ok": True, "symbol": sym, "action": "MAKER_TP_LIMIT"})
                             except ExchangeError as m_exc:
-                                record["maker_tp_link"] = "mtp-" + uuid.uuid4().hex[:28]
+                                if not getattr(m_exc, "uncertain", False):
+                                    record["maker_tp_link"] = "mtp-" + uuid.uuid4().hex[:28]
                                 if m_exc.code not in (10001, 110017):
                                     actions.append({"ok": False, "symbol": sym, "action": f"MAKER_TP_ERR_{m_exc.code}"})
                 if self.split_tp_enabled and not (is_s1 or is_s3) and not record["tp1_order"] and not record["tp1_done"]:
@@ -348,8 +350,11 @@ class SmartPositionManager:
                 move_r = (move / risk_pct) if risk_pct > 1e-6 else 0.0
                 be_trigger=max(self.breakeven_trigger_pct,risk_pct*1.0)
                 feats = ((intent.get("signal_context") or {}).get("features") or {})
-                atr15_raw=float(feats.get("atr15") or 0.0)
-                atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else float(feats.get("atr_15m_pct") or 0.0)
+                if is_4h_swing:
+                    atr_raw = float(feats.get("atr4h") or feats.get("atr1h") or feats.get("atr15") or 0.0)
+                else:
+                    atr_raw = float(feats.get("atr15") or feats.get("atr1h") or feats.get("atr4h") or 0.0)
+                atr15_pct = (atr_raw / avg * 100.0) if (atr_raw > 0 and avg > 0) else float(feats.get("atr_15m_pct") or 0.0)
                 # Asymmetric Ratchet Protection (v66):
                 # - Быстрый Разгон (B1/B4/B5/B6/B7/S1): +1.35R -> BE+0.20R; +1.80R -> lock +1.0R; +2.2R -> trailing.
                 # - Core интрадей: +1.45R -> BE+0.20R; +2.2R -> trailing.

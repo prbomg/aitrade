@@ -191,7 +191,8 @@ class AdaptiveMLCalibrator:
         rows = closed_pnl_list or []
         last_upd = max((int(r.get("updatedTime", 0) or 0) for r in rows), default=0)
         pnl_sum = round(sum(float(r.get("closedPnl", 0) or 0) for r in rows), 4)
-        sig = (len(rows), last_upd, pnl_sum)
+        shadow_total = sum(len(v or []) for v in (self.state.get("shadow_trades") or {}).values())
+        sig = (len(rows), last_upd, pnl_sum, shadow_total)
 
         # Не перезаписываем JSON на диск, если закрытые сделки не менялись и не истёк таймер карантина
         q_timers = self.state.setdefault("quarantine_timers", {})
@@ -337,6 +338,10 @@ class AdaptiveMLCalibrator:
                         q_timers[s_name] = 0.0
                         if not in_grace:
                             q_released[s_name] = len(pnls)
+                            # Очищаем использованные shadow-сделки, чтобы при провале грейс-окна не было вечного перевыпуска
+                            shadow_map = self.state.setdefault("shadow_trades", {})
+                            if s_name in shadow_map:
+                                shadow_map[s_name] = []
                     else:
                         if q_until <= 0:
                             q_until = now + self.QUARANTINE_TTL_SEC
