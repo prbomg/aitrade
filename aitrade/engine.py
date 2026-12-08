@@ -26,7 +26,7 @@ from aitrade.config import load_settings
 from aitrade.exchange.bybit_v5 import BybitV5Client, Candle
 from aitrade.exchange.coinalyze import CoinalyzeClient
 from aitrade.execution.demo_trader import BybitDemoExecutor
-from aitrade.features.indicators import calc_session_vwap_bands, calc_volume_profile
+from aitrade.features.indicators import calc_adx, calc_session_vwap_bands, calc_volume_profile
 from aitrade.features.microstructure import analyze_microstructure
 from aitrade.ml.meta_labeler import WalkForwardMetaLabeler
 from aitrade.ml.regime_hmm import evaluate_coarse_regime_gate
@@ -335,6 +335,19 @@ class AITradeCombineEngine:
 
         for sym, ctx in ctx_by_sym.items():
             sym_signals: List[TradeSignal] = []
+            # Автоматический 4h Regime Router (v66):
+            # - TREND (ADX_4h >= 22): работают импульсные/откатные B6/B4/B1, контртренд MR1 отключён
+            # - RANGE (ADX_4h < 20): пробойные B4/B1 пропускают флэт, MR1 автоматически включается
+            adx_4h_val: Optional[float] = None
+            regime_4h = "UNKNOWN"
+            if len(ctx.candles_4h) >= 20:
+                adx_4h_val = float(calc_adx(ctx.candles_4h, 14)[0])
+                if adx_4h_val >= 22.0:
+                    regime_4h = "TREND"
+                elif adx_4h_val < 20.0:
+                    regime_4h = "RANGE"
+                else:
+                    regime_4h = "TRANSITION"
             if self.settings.get("strategy_mode", "s1_s3") != "legacy":
                 # 0) T1_DONCHIAN_TSMOM (Автотрейдинг Ядро 4h, 24/7, вход только в первые 30 мин после закрытия 4h бара)
                 if sym in autotrade_set:
@@ -375,20 +388,23 @@ class AITradeCombineEngine:
                     active_coin = ctx.screener.passed or float(ctx.screener.rvol or 0.0) >= 0.6
 
                     if is_fresh_1h and active_coin:
-                        # Новые высокоэффективные 1h стратегии: MR1_EXTREME_FLUSH и S2_LIQUIDITY_SWEEP_RECLAIM
-                        diag["MR1_EXTREME_FLUSH"]["eligible_window"] = True
-                        diag["MR1_EXTREME_FLUSH"]["pairs_checked"] += 1
-                        mr1_sig = generate_extreme_flush_mr_signal(
-                            sym,
-                            ctx.candles_1h,
-                            reference_open_px=ref_px_live,
-                            funding_rate=float(ctx.screener.funding_rate or 0.0),
-                            oi_history=ctx.oi_history,
-                            use_post_only=True,
-                            adx_1h=float(ctx.screener.adx_1h or 0.0),
-                        )
-                        if mr1_sig is not None:
-                            sym_signals.append(mr1_sig)
+                        # MR1_EXTREME_FLUSH: работает в режиме RANGE/TRANSITION, автоматически спит в сильном 4h тренде (ADX_4h >= 22)
+                        if regime_4h != "TREND":
+                            diag["MR1_EXTREME_FLUSH"]["eligible_window"] = True
+                            diag["MR1_EXTREME_FLUSH"]["pairs_checked"] += 1
+                            mr1_sig = generate_extreme_flush_mr_signal(
+                                sym,
+                                ctx.candles_1h,
+                                reference_open_px=ref_px_live,
+                                funding_rate=float(ctx.screener.funding_rate or 0.0),
+                                oi_history=ctx.oi_history,
+                                use_post_only=True,
+                                adx_1h=float(ctx.screener.adx_1h or 0.0),
+                            )
+                            if mr1_sig is not None:
+                                sym_signals.append(mr1_sig)
+                        else:
+                            diag["MR1_EXTREME_FLUSH"]["idle_reason"] = f"4h Regime Router: тренд (ADX_4h={adx_4h_val:.1f} >= 22) — MR1 отключён"
 
                         diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["eligible_window"] = True
                         diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["pairs_checked"] += 1
@@ -465,16 +481,19 @@ class AITradeCombineEngine:
                     ref_px_15 = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
 
                     if sym not in {"BTCUSDT", "ETHUSDT", "LTCUSDT"} and is_in_orb_session_window(int(ctx.candles_15m[-1].timestamp)):
-                        diag["B4_ORB_SESSION_BREAKOUT"]["eligible_window"] = True
-                        diag["B4_ORB_SESSION_BREAKOUT"]["pairs_checked"] += 1
-                        b4_sig = generate_orb_session_signal(
-                            sym, ctx.candles_15m,
-                            rvol=float(ctx.screener.rvol or 1.0), funding_rate=float(ctx.screener.funding_rate or 0.0),
-                            reference_open_px=ref_px_15,
-                            bars_1h=ctx.candles_1h,
-                        )
-                        if b4_sig is not None:
-                            sym_signals.append(b4_sig)
+                        if regime_4h != "RANGE":
+                            diag["B4_ORB_SESSION_BREAKOUT"]["eligible_window"] = True
+                            diag["B4_ORB_SESSION_BREAKOUT"]["pairs_checked"] += 1
+                            b4_sig = generate_orb_session_signal(
+                                sym, ctx.candles_15m,
+                                rvol=float(ctx.screener.rvol or 1.0), funding_rate=float(ctx.screener.funding_rate or 0.0),
+                                reference_open_px=ref_px_15,
+                                bars_1h=ctx.candles_1h,
+                            )
+                            if b4_sig is not None:
+                                sym_signals.append(b4_sig)
+                        else:
+                            diag["B4_ORB_SESSION_BREAKOUT"]["idle_reason"] = f"4h Regime Router: боковик (ADX_4h={adx_4h_val:.1f} < 20) — B4 на паузе"
 
                     diag["B5_OI_TREND_EXPANSION"]["eligible_window"] = True
                     diag["B5_OI_TREND_EXPANSION"]["pairs_checked"] += 1
@@ -524,8 +543,8 @@ class AITradeCombineEngine:
                         elif sym in booster_set:
                             sym_signals.append(s1_s3_sig)
 
-                    # 2) B1_SQUEEZE_BREAKOUT (Разгон Ядро B1, 6 пар, с фильтром выходных NoWeekendChop)
-                    if sym in booster_set:
+                    # 2) B1_SQUEEZE_BREAKOUT (Разгон Ядро B1, 6 пар, с фильтром выходных NoWeekendChop и 4h Regime Router)
+                    if sym in booster_set and regime_4h != "RANGE":
                         ref_px_b1 = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
                         b1_sig = generate_booster_breakout_signal(
                             sym,

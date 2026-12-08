@@ -257,7 +257,7 @@ class LiveShadowEngine:
                         "S1_TREND_RETEST",
                     )
                 )
-                ratchet_r = 2.0 if is_4h_sw else (1.15 if is_fast_b else 1.45)
+                ratchet_r = 2.0 if is_4h_sw else (1.35 if is_fast_b else 1.45)
                 lock1_r = 1.80 if is_fast_b else 0.0
                 trail_r = 3.0 if is_4h_sw else 2.2
                 if init_sl_dist > 1e-9 and str(strat_id or "") != "S3_VWAP_RANGE":
@@ -306,7 +306,8 @@ class LiveShadowEngine:
                     reason = "TIME_STOP"
                     exit_px = exit_mkt * (1.0 - self.SLIPPAGE_RATE if side == "Buy" else 1.0 + self.SLIPPAGE_RATE)
                 elif not reason and str(strat_id or "") in ("B4_ORB_SESSION_BREAKOUT", "B6_EMA_PULLBACK_TREND") and init_sl_dist > 1e-9:
-                    if (ts - opened_ts) >= 270.0 * 60.0:
+                    stag_min = 480.0 if str(strat_id or "") == "B6_EMA_PULLBACK_TREND" else 360.0
+                    if (ts - opened_ts) >= stag_min * 60.0:
                         cur_r = ((exit_mkt - entry_px) / init_sl_dist) if side == "Buy" else ((entry_px - exit_mkt) / init_sl_dist)
                         if -0.20 <= cur_r <= 0.30:
                             reason = "TIME_STOP"

@@ -63,8 +63,8 @@ def generate_ema_pullback_signal(
     if entry <= 0 or atr_15m <= 0:
         return None
     atr_15m_pct = (atr_15m / entry) * 100.0
-    # Фильтр живой волатильности: в штиле (<0.40% ATR15) откаты пилят стопы
-    if atr_15m_pct < 0.40:
+    # Фильтр живой волатильности: в штиле (<0.30% ATR15) откаты пилят стопы
+    if atr_15m_pct < 0.30:
         return None
 
     # Касание/близость к EMA21 на текущей или прошлой свече + разворот RSI по тренду

@@ -74,9 +74,9 @@ class TestIntraday63BoosterAccelerator(unittest.TestCase):
             }
             spm.get_spec = MagicMock(return_value={"qty_step": 0.1, "min_qty": 0.1, "tick_size": 0.01})
             spm.signed_post = MagicMock(return_value={"retCode": 0, "retMsg": "OK", "result": {"orderId": "mtp-1"}})
-            # At +1.20R (mark=102.4, risk=2.0): Maker TP Limit + Step 1 RATCHET_BE+0.15R fire!
+            # At +1.40R (mark=102.8, risk=2.0): Maker TP Limit + Step 1 RATCHET_BE+0.15R fire!
             spm.paged_get = MagicMock(side_effect=[
-                [{"symbol": "SOLUSDT", "side": "Buy", "positionIdx": 0, "size": "1", "avgPrice": "100", "markPrice": "102.4", "stopLoss": "98", "takeProfit": "105.2", "trailingStop": "0"}],
+                [{"symbol": "SOLUSDT", "side": "Buy", "positionIdx": 0, "size": "1", "avgPrice": "100", "markPrice": "102.8", "stopLoss": "98", "takeProfit": "105.2", "trailingStop": "0"}],
                 [],
             ])
             acts1 = spm.audit_and_protect_open_positions()
@@ -118,8 +118,8 @@ class TestIntraday63BoosterAccelerator(unittest.TestCase):
                 {"SUIUSDT": (99.95, 100.0)},
                 now_ts=t0,
             )
-            # After 4.6h with flat price (+0.1R): early stagnation cut closes trade
-            closed = sh.update_open_positions({"SUIUSDT": (100.2, 100.25)}, now_ts=t0 + 276 * 60.0)
+            # After 6.1h with flat price (+0.1R): early stagnation cut closes B4 trade
+            closed = sh.update_open_positions({"SUIUSDT": (100.2, 100.25)}, now_ts=t0 + 366 * 60.0)
             self.assertEqual(closed, 1)
 
 

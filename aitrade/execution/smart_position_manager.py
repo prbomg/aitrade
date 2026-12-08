@@ -320,12 +320,12 @@ class SmartPositionManager:
                 feats = ((intent.get("signal_context") or {}).get("features") or {})
                 atr15_raw=float(feats.get("atr15") or 0.0)
                 atr15_pct=(atr15_raw/avg*100.0) if (atr15_raw>0 and avg>0) else float(feats.get("atr_15m_pct") or 0.0)
-                # Asymmetric Ratchet Protection (v63):
-                # - Быстрый Разгон (B1/B4/B5/B6/B7/S1): +1.15R -> BE+0.15R; +1.80R -> lock +1.0R; +2.2R -> trailing.
+                # Asymmetric Ratchet Protection (v66):
+                # - Быстрый Разгон (B1/B4/B5/B6/B7/S1): +1.35R -> BE+0.20R; +1.80R -> lock +1.0R; +2.2R -> trailing.
                 # - Core интрадей: +1.45R -> BE+0.20R; +2.2R -> trailing.
                 # - 4h свинг (T1/T3): +2.0R -> BE+0.20R; +3.0R -> trailing.
                 if is_s1:
-                    ratchet_be_r = 2.0 if is_4h_swing else (1.15 if is_fast_booster else 1.45)
+                    ratchet_be_r = 2.0 if is_4h_swing else (1.35 if is_fast_booster else 1.45)
                     ratchet_lock1_r = 1.80 if is_fast_booster else 0.0
                     ratchet_trail_r = 3.0 if is_4h_swing else 2.2
                     if move_r >= ratchet_be_r and not be:

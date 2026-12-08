@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.65"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.66"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -113,8 +113,8 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "target_profile": "Сессионный импульс · WR 40–46%, R:R 1:2.1",
     },
     "T2_RS_BTC_BREAKOUT": {
-        "contour": "Разгон (Booster)",
-        "tier": "Tier 1 · BTC Guard Alpha",
+        "contour": "Автотрейдинг (Core)",
+        "tier": "Tier 2 · BTC Guard Alpha",
         "timeframe": "1h",
         "max_hold": "до 48 часов",
         "order_type": "Market / Chaser",
@@ -122,7 +122,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "entry_rule": "Покупка топ-лидеров сильнее BTC при пробое локального максимума (или шорт слабейших аутсайдеров при слабости рынка).",
         "filters_rule": "Обязательный фильтр BTC Regime Guard (даёт основной альфа-перевес в Real Demo), 15-мин окно закрытия 1h-свечи.",
         "exit_rule": "SL по 1h ATR, среднесрочный TP до 3.0R, защита Ratchet в БУ+0.20R от +1.45R, удержание до 48ч.",
-        "target_profile": "Относительная сила к BTC · Demo PF 2.44 (+0.68R) с включённым BTC Guard",
+        "target_profile": "Свинговый пробой по относительной силе к BTC (48ч, контур Core)",
     },
     "B7_FUNDING_SQUEEZE_MOMENTUM": {
         "contour": "Разгон (Booster)",
@@ -523,7 +523,6 @@ class BybitV5DirectController:
         "S1_TREND_RETEST",
         "MR1_EXTREME_FLUSH",
         "S2_LIQUIDITY_SWEEP_RECLAIM",
-        "T2_RS_BTC_BREAKOUT",
     })
     BOOSTER_FLOW_MIN_WARMUP_SEC = 120.0
 
@@ -1561,13 +1560,13 @@ class ControlCenterState:
                             self.add_log("🛡 [News Guard] Досрочный БУ + Трейлинг для " + sym + ": " + str(n_eval.get("reason")))
                             is_be = True
 
-            # Ранний выход из застоя для быстрых интрадей-стратегий Разгона (B4/B6):
-            # если через 4.5ч сделка болтается около нуля (-0.20R..+0.30R) — освобождаем слот под свежий импульс
+            # Ранний выход из застоя для быстрых интрадей-стратегий Разгона (v66: 6ч для B4, 8ч для B6, чтобы не резать средний ход 6.5ч)
             if not is_be and any(k in strat_s for k in ("B4_ORB_SESSION_BREAKOUT", "B6_EMA_PULLBACK_TREND")):
                 age_m_st = self.get_position_age_minutes(p)
+                stag_limit_m = 480.0 if "B6_EMA_PULLBACK_TREND" in strat_s else 360.0
                 sl_ref_st = float((intent or {}).get("sl") or cur_sl or 0.0)
                 risk_pct_st = (abs(avg_px - sl_ref_st) / avg_px) * 100.0 if (avg_px > 0 and sl_ref_st > 0) else 0.0
-                if age_m_st >= 270.0 and risk_pct_st > 1e-6:
+                if age_m_st >= stag_limit_m and risk_pct_st > 1e-6:
                     cur_r_st = move_pct / risk_pct_st
                     if -0.20 <= cur_r_st <= 0.30:
                         pending_st = [o for o in open_orders if self._is_active_market_close_order(o, sym)]
@@ -1579,7 +1578,7 @@ class ControlCenterState:
                                         ctrl.ledger.event("EXIT_SUBMITTED", {"symbol": sym, "side": side, "positionIdx": int(p_idx), "orderId": str(c_res.get("orderId") or ""), "exit_reason": "TIME_STOP"})
                                     except Exception:
                                         pass
-                                self.add_log(f"⏱ [Stagnation Cut 4.5ч] Освобождён слот {sym} ({cur_r_st:+.2f}R после {age_m_st:.0f}м)")
+                                self.add_log(f"⏱ [Stagnation Cut] Освобождён слот {sym} ({cur_r_st:+.2f}R после {age_m_st:.0f}м)")
                             continue
 
             if self.regime_guard.time_stop_enabled and not is_be and not any(x in strat_s for x in pure_sltp_keys + ("BOOSTER:",)):
@@ -2024,7 +2023,6 @@ class ControlCenterState:
                 "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
                 "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
                 "S1_TREND_RETEST", "MR1_EXTREME_FLUSH", "S2_LIQUIDITY_SWEEP_RECLAIM",
-                "T2_RS_BTC_BREAKOUT",
             }
             exec_queue: List[Tuple[str, Dict[str, Any]]] = []
             booster_slots = 0
