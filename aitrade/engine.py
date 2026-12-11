@@ -38,12 +38,14 @@ from aitrade.strategies.donchian_intraday import generate_donchian_intraday_sign
 from aitrade.strategies.donchian_tsmom import generate_donchian_tsmom_signal
 from aitrade.strategies.ema_pullback_trend import generate_ema_pullback_signal
 from aitrade.strategies.extreme_flush_mr import generate_extreme_flush_mr_signal
+from aitrade.strategies.funding_reset_fade import generate_funding_reset_fade_signal
 from aitrade.strategies.funding_squeeze_momentum import generate_funding_squeeze_signal
 from aitrade.strategies.keltner_trend_4h import generate_keltner_trend_4h_signal
 from aitrade.strategies.liquidity_sweep_reclaim import generate_liquidity_sweep_reclaim_signal
 from aitrade.strategies.mtf_combo_breakout import generate_mtf_combo_signal
 from aitrade.strategies.oi_trend_expansion import generate_oi_trend_expansion_signal
 from aitrade.strategies.orb_session_breakout import generate_orb_session_signal, is_in_orb_session_window
+from aitrade.strategies.residual_mr_btc import generate_alt_btc_residual_mr_signal
 from aitrade.strategies.rs_btc_breakout import generate_rs_btc_signal
 from aitrade.strategies.funding_carry import FundingCarryEngine
 from aitrade.strategies.lead_lag_density import evaluate_lead_lag_density_strategy
@@ -239,6 +241,8 @@ class AITradeCombineEngine:
                 "T1_DONCHIAN_TSMOM",
                 "B1_SQUEEZE_BREAKOUT",
                 "MR1_EXTREME_FLUSH",
+                "R1_ALT_BTC_RESIDUAL_MR",
+                "F1_FUNDING_RESET_FADE",
                 "S2_LIQUIDITY_SWEEP_RECLAIM",
                 "B2_DONCHIAN_INTRADAY",
                 "B4_ORB_SESSION_BREAKOUT",
@@ -417,6 +421,24 @@ class AITradeCombineEngine:
                         elif diag["MR1_EXTREME_FLUSH"]["pairs_checked"] == 0:
                             diag["MR1_EXTREME_FLUSH"]["idle_reason"] = f"4h Regime Router: тренд (ADX_4h={adx_4h_val:.1f} >= 22) — MR1 отключён"
 
+                        # R1_ALT_BTC_RESIDUAL_MR: 1h Stat-Arb возврат альта к BTC (работает в боковике/переходе, в тренде только при экстрем. FR)
+                        if sym != "BTCUSDT" and btc_ctx is not None and len(btc_ctx.candles_1h) >= 32:
+                            if regime_4h != "TREND" or mr1_fr_override:
+                                diag["R1_ALT_BTC_RESIDUAL_MR"]["eligible_window"] = True
+                                diag["R1_ALT_BTC_RESIDUAL_MR"]["pairs_checked"] += 1
+                                r1_sig = generate_alt_btc_residual_mr_signal(
+                                    sym,
+                                    ctx.candles_1h,
+                                    btc_ctx.candles_1h,
+                                    reference_open_px=ref_px_live,
+                                    funding_rate=float(ctx.screener.funding_rate or 0.0),
+                                    oi_history=ctx.oi_history,
+                                )
+                                if r1_sig is not None:
+                                    sym_signals.append(r1_sig)
+                            elif diag["R1_ALT_BTC_RESIDUAL_MR"]["pairs_checked"] == 0:
+                                diag["R1_ALT_BTC_RESIDUAL_MR"]["idle_reason"] = f"4h Regime Router: тренд (ADX_4h={adx_4h_val:.1f} >= 22) — R1 отключён"
+
                         diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["eligible_window"] = True
                         diag["S2_LIQUIDITY_SWEEP_RECLAIM"]["pairs_checked"] += 1
                         s2_sig = generate_liquidity_sweep_reclaim_signal(
@@ -478,18 +500,36 @@ class AITradeCombineEngine:
 
                     slow_or_choppy_b6 = {"BTCUSDT", "ETHUSDT", "LTCUSDT", "UNIUSDT", "WIFUSDT", "INJUSDT"}
                     if active_coin and sym not in slow_or_choppy_b6 and len(ctx.candles_4h) >= 52 and len(ctx.candles_15m) >= 40:
-                        diag["B6_EMA_PULLBACK_TREND"]["eligible_window"] = True
-                        diag["B6_EMA_PULLBACK_TREND"]["pairs_checked"] += 1
-                        b6_sig = generate_ema_pullback_signal(
-                            sym, ctx.candles_15m, ctx.candles_1h, ctx.candles_4h,
-                            funding_rate=float(ctx.screener.funding_rate or 0.0), reference_open_px=ref_px_live,
-                        )
-                        if b6_sig is not None:
-                            sym_signals.append(b6_sig)
+                        if regime_4h != "RANGE":
+                            diag["B6_EMA_PULLBACK_TREND"]["eligible_window"] = True
+                            diag["B6_EMA_PULLBACK_TREND"]["pairs_checked"] += 1
+                            b6_sig = generate_ema_pullback_signal(
+                                sym, ctx.candles_15m, ctx.candles_1h, ctx.candles_4h,
+                                funding_rate=float(ctx.screener.funding_rate or 0.0), reference_open_px=ref_px_live,
+                                oi_history=ctx.oi_history,
+                            )
+                            if b6_sig is not None:
+                                sym_signals.append(b6_sig)
+                        elif diag["B6_EMA_PULLBACK_TREND"]["pairs_checked"] == 0:
+                            diag["B6_EMA_PULLBACK_TREND"]["idle_reason"] = f"4h Regime Router: боковик (ADX_4h={adx_4h_val:.1f} < 20) — B6 на паузе"
 
-                # 0c) 15m Demo Lab стратегии Разгона (B4/B5 имеют собственные фильтры RVOL/OI; B3 отключена как провальная)
+                # 0c) 15m Demo Lab стратегии Разгона (B4/B5/F1)
                 if ctx.screener.spread_pct <= 0.15 and len(ctx.candles_15m) >= 40:
                     ref_px_15 = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
+
+                    # F1_FUNDING_RESET_FADE: 8h цикл расчёта фандинга (работает в любом 4h-режиме при перегретом FR)
+                    if len(ctx.candles_1h) >= 25:
+                        diag["F1_FUNDING_RESET_FADE"]["eligible_window"] = True
+                        diag["F1_FUNDING_RESET_FADE"]["pairs_checked"] += 1
+                        f1_sig = generate_funding_reset_fade_signal(
+                            sym,
+                            ctx.candles_15m,
+                            ctx.candles_1h,
+                            funding_rate=float(ctx.screener.funding_rate or 0.0),
+                            reference_open_px=ref_px_15,
+                        )
+                        if f1_sig is not None:
+                            sym_signals.append(f1_sig)
 
                     if sym not in {"BTCUSDT", "ETHUSDT", "LTCUSDT"} and is_in_orb_session_window(int(ctx.candles_15m[-1].timestamp)):
                         if regime_4h != "RANGE":

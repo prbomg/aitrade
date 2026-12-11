@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.69"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.70"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -75,6 +75,30 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "filters_rule": "Защита от трендового катка (ADX <= 38 и запрет при росте OI > +1.5%), вход строго Limit PostOnly (Maker 0.02%).",
         "exit_rule": "SL max(1.5%, 2.0 ATR) за пиком выноса, возврат к среднему TP 2.2R, Asymmetric Ratchet +1.45R, Time-Stop 12ч.",
         "target_profile": "Mean Reversion · исторический WR ~53.5% (100% в Shadow v63), R:R 1:2.2",
+    },
+    "R1_ALT_BTC_RESIDUAL_MR": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · Intraday 70",
+        "timeframe": "1h",
+        "max_hold": "до 12 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Внутридневной Stat-Arb: возврат остаточного отклонения альта к BTC (beta-adjusted residual |Z| >= 2.2σ) без притока OI.",
+        "entry_rule": "6-часовой beta-очищенный residual альта к BTC >= ±2.2σ + 1h-свеча истощения (хвост/откат) + dOI_1h <= +1.5%.",
+        "filters_rule": "4h Regime Router (боковик/переход), ADX 1h <= 40, строго Limit PostOnly (Maker 0.02%).",
+        "exit_rule": "SL max(1.2%, 1.8 ATR_1h), TP 2.2R, Ratchet +1.35R / +1.80R, Time-Stop 12ч.",
+        "target_profile": "Рыночно-нейтральный Stat-Arb · зарабатывает в боковике BTC, R:R 1:2.2",
+    },
+    "F1_FUNDING_RESET_FADE": {
+        "contour": "Разгон (Booster)",
+        "tier": "Tier 1 · Intraday 70",
+        "timeframe": "15m / 1h",
+        "max_hold": "до 10 часов",
+        "order_type": "Limit PostOnly",
+        "desc": "Торговля 8-часового цикла клиринга фандинга Bybit (00/08/16 UTC ±2ч): контр-вход по стороне положительной выплаты фандинга.",
+        "entry_rule": "Перегретый фандинг |FR| >= 0.025% в окне клиринга ±2ч + 15m-свеча истощения RSI/хвост против перегруженной толпы.",
+        "filters_rule": "ADX 1h <= 42 (или |FR| >= 0.05%), вход строго Limit PostOnly (Maker 0.02%) с положительным funding cashflow.",
+        "exit_rule": "SL max(1.1%, 1.8 ATR_15m), TP 2.4R, Ratchet +1.35R / +1.80R, Time-Stop 10ч.",
+        "target_profile": "Двойная альфа (откат + выплата фандинга) · R:R 1:2.4",
     },
     "S2_LIQUIDITY_SWEEP_RECLAIM": {
         "contour": "Разгон (Booster)",
@@ -522,6 +546,8 @@ class BybitV5DirectController:
         "B7_FUNDING_SQUEEZE_MOMENTUM",
         "S1_TREND_RETEST",
         "MR1_EXTREME_FLUSH",
+        "R1_ALT_BTC_RESIDUAL_MR",
+        "F1_FUNDING_RESET_FADE",
         "S2_LIQUIDITY_SWEEP_RECLAIM",
     })
     BOOSTER_FLOW_MIN_WARMUP_SEC = 120.0
@@ -689,7 +715,7 @@ class BybitV5DirectController:
             else:raise ValueError('Нет подтвержденного потока рынка')
             max_dev=0.05 if order_type=='Limit' else (0.012 if (is_t1_core or demo_lab_on) else 0.003)
             if price and abs(float(price)/ref-1)>max_dev:raise ValueError('Сигнал устарел: цена изменилась')
-            want_post_only=(order_type=='Limit') and (bool(((signal_context or {}).get('features') or {}).get('post_only')) or any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','MR1_EXTREME_FLUSH','S3_VWAP_RANGE','B1_SQUEEZE_BREAKOUT','B6_EMA_PULLBACK_TREND','C3_ENSEMBLE_VOTE_2OF3','AUTOTRADE_MOMENTUM_FUNDING')))
+            want_post_only=(order_type=='Limit') and (bool(((signal_context or {}).get('features') or {}).get('post_only')) or any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','MR1_EXTREME_FLUSH','R1_ALT_BTC_RESIDUAL_MR','F1_FUNDING_RESET_FADE','S3_VWAP_RANGE','B1_SQUEEZE_BREAKOUT','B6_EMA_PULLBACK_TREND','C3_ENSEMBLE_VOTE_2OF3','AUTOTRADE_MOMENTUM_FUNDING')))
             spec=self.spm.get_spec(symbol)
             if order_type=='Limit' and price:
                 ref=float(price)
@@ -738,7 +764,7 @@ class BybitV5DirectController:
             if totalrisk>portfolio_cap_usd*total_risk_cap:raise ValueError(f'Совокупный риск выше {int(total_risk_cap*100)}%')
             if owner and (strategy_id.startswith('BOOSTER') or strategy_id.startswith('CORE')) and owner.entry_paused.is_set():raise ValueError('Вход остановлен пользователем')
             intent_id='at-'+uuid.uuid4().hex[:30]
-            hold_min=14400 if is_t1_core else (10080 if 'T3_KELTNER_TREND_4H' in str(strategy_id) else (2880 if 'T2_RS_BTC_BREAKOUT' in str(strategy_id) else (2160 if 'C2_MTF_COMBO_BREAKOUT' in str(strategy_id) else (1440 if 'C3_ENSEMBLE_VOTE_2OF3' in str(strategy_id) else (1080 if any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','B1_SQUEEZE_BREAKOUT','B2_DONCHIAN_INTRADAY','B7_FUNDING_SQUEEZE_MOMENTUM')) else (720 if any(k in str(strategy_id) for k in ('MR1_EXTREME_FLUSH','B5_OI_TREND_EXPANSION','B6_EMA_PULLBACK_TREND')) else (480 if any(k in str(strategy_id) for k in ('AUTOTRADE_MOMENTUM_FUNDING','B3_VWAP_MOMENTUM_IMPULSE','B4_ORB_SESSION_BREAKOUT')) else (240 if 'S3_VWAP_RANGE' in str(strategy_id) else (180 if strategy_id.startswith('BOOSTER') else 0)))))))))
+            hold_min=14400 if is_t1_core else (10080 if 'T3_KELTNER_TREND_4H' in str(strategy_id) else (2880 if 'T2_RS_BTC_BREAKOUT' in str(strategy_id) else (2160 if 'C2_MTF_COMBO_BREAKOUT' in str(strategy_id) else (1440 if 'C3_ENSEMBLE_VOTE_2OF3' in str(strategy_id) else (1080 if any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','B1_SQUEEZE_BREAKOUT','B2_DONCHIAN_INTRADAY','B7_FUNDING_SQUEEZE_MOMENTUM')) else (720 if any(k in str(strategy_id) for k in ('MR1_EXTREME_FLUSH','R1_ALT_BTC_RESIDUAL_MR','B5_OI_TREND_EXPANSION','B6_EMA_PULLBACK_TREND')) else (600 if 'F1_FUNDING_RESET_FADE' in str(strategy_id) else (480 if any(k in str(strategy_id) for k in ('AUTOTRADE_MOMENTUM_FUNDING','B3_VWAP_MOMENTUM_IMPULSE','B4_ORB_SESSION_BREAKOUT')) else (240 if 'S3_VWAP_RANGE' in str(strategy_id) else (180 if strategy_id.startswith('BOOSTER') else 0))))))))))
             _rm=getattr(owner,'release_manifest',None)
             rel_ver=_rm.get('version',DEFAULT_RELEASE_VERSION) if isinstance(_rm,dict) else DEFAULT_RELEASE_VERSION
             sig_ctx=signal_context if isinstance(signal_context,dict) else {}
@@ -1494,7 +1520,7 @@ class ControlCenterState:
                 self.add_log("🛡 Smart Guard (фон): " + str(act.get("action")) + " для " + str(act.get("symbol")))
 
         now_ms = int(time.time() * 1000)
-        pure_sltp_keys = ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3")
+        pure_sltp_keys = ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "R1_ALT_BTC_RESIDUAL_MR", "F1_FUNDING_RESET_FADE", "S3_VWAP_RANGE", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3")
         open_orders = ctrl.get_open_orders()
         for o in open_orders:
             if bool(o.get("reduceOnly")) or o.get("orderType") != "Limit":
@@ -1504,7 +1530,7 @@ class ControlCenterState:
             o_strat = ctrl.ledger.pending_strategy(o_sym, o_side)
             c_ms = int(o.get("createdTime", 0) or 0)
             ttl_min = (
-                45 if any(k in o_strat for k in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "C3_ENSEMBLE_VOTE_2OF3", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
+                45 if any(k in o_strat for k in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "R1_ALT_BTC_RESIDUAL_MR", "F1_FUNDING_RESET_FADE", "C3_ENSEMBLE_VOTE_2OF3", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
                     30 if "S3_VWAP_RANGE" in o_strat else (
                         90 if "AUTOTRADE_MOMENTUM_FUNDING" in o_strat else (
                             20 if o_strat.startswith("BOOSTER:") else 0
@@ -1539,10 +1565,12 @@ class ControlCenterState:
                             2160 if "C2_MTF_COMBO_BREAKOUT" in strat_s else (
                                 1440 if "C3_ENSEMBLE_VOTE_2OF3" in strat_s else (
                                     1080 if any(k in strat_s for k in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B7_FUNDING_SQUEEZE_MOMENTUM")) else (
-                                        720 if any(k in strat_s for k in ("MR1_EXTREME_FLUSH", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND")) else (
+                                        720 if any(k in strat_s for k in ("MR1_EXTREME_FLUSH", "R1_ALT_BTC_RESIDUAL_MR", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND")) else (
+                                        600 if "F1_FUNDING_RESET_FADE" in strat_s else (
                                             480 if any(k in strat_s for k in ("AUTOTRADE_MOMENTUM_FUNDING", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT")) else (
                                                 240 if "S3_VWAP_RANGE" in strat_s else (180 if strat_s.startswith("BOOSTER") else 0)
                                             )
+                                        )
                                         )
                                     )
                                 )
@@ -1637,8 +1665,11 @@ class ControlCenterState:
         """Жёсткий приоритет тикеров: Tier 1 (B6 лидер Разгона, T1, B1) -> Tier 2 -> Tier 3."""
         ranks = {
             "T1_DONCHIAN_TSMOM": 0,
+            "T3_KELTNER_TREND_4H": 0,
             "B1_SQUEEZE_BREAKOUT": 1,
             "MR1_EXTREME_FLUSH": 2,
+            "R1_ALT_BTC_RESIDUAL_MR": 2,
+            "F1_FUNDING_RESET_FADE": 2,
             "S2_LIQUIDITY_SWEEP_RECLAIM": 3,
             "C3_ENSEMBLE_VOTE_2OF3": 4,
             "C2_MTF_COMBO_BREAKOUT": 5,
@@ -1647,7 +1678,6 @@ class ControlCenterState:
             "B5_OI_TREND_EXPANSION": 8,
             "S1_TREND_RETEST": 9,
             "T2_RS_BTC_BREAKOUT": 10,
-            "T3_KELTNER_TREND_4H": 11,
             "B4_ORB_SESSION_BREAKOUT": 12,
             "B7_FUNDING_SQUEEZE_MOMENTUM": 13,
         }
@@ -1655,10 +1685,12 @@ class ControlCenterState:
 
     @staticmethod
     def _booster_tier_multiplier(strategy_id: str) -> float:
-        """Tier Sizing внутри Разгона (v64): сбалансированные веса без двойного раздувания риска (потолок 1.25x)."""
+        """Tier Sizing внутри Разгона (v70): сбалансированные веса без двойного раздувания риска (потолок 1.25x)."""
         tiers = {
             "T2_RS_BTC_BREAKOUT": 1.15,
             "MR1_EXTREME_FLUSH": 1.15,
+            "R1_ALT_BTC_RESIDUAL_MR": 1.15,
+            "F1_FUNDING_RESET_FADE": 1.10,
             "S2_LIQUIDITY_SWEEP_RECLAIM": 1.10,
             "B6_EMA_PULLBACK_TREND": 1.15,
             "B1_SQUEEZE_BREAKOUT": 1.00,
@@ -2053,7 +2085,7 @@ class ControlCenterState:
             booster_strat_ids = {
                 "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
                 "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
-                "S1_TREND_RETEST", "MR1_EXTREME_FLUSH", "S2_LIQUIDITY_SWEEP_RECLAIM",
+                "S1_TREND_RETEST", "MR1_EXTREME_FLUSH", "R1_ALT_BTC_RESIDUAL_MR", "F1_FUNDING_RESET_FADE", "S2_LIQUIDITY_SWEEP_RECLAIM",
             }
             exec_queue: List[Tuple[str, Dict[str, Any]]] = []
             booster_slots = 0
@@ -2274,7 +2306,7 @@ class ControlCenterState:
                         self.add_log("🛡 [Основная ИИ Фильтр] Пропуск " + str(sig["symbol"]) + " (" + side + "): " + why)
                         continue
                     sig_otype = sig.get("order_type") if sig.get("order_type") in ("Market", "Limit") else order_type
-                    sig_split_tp = False if sig.get("strategy_id") in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3") else self.split_tp_enabled
+                    sig_split_tp = False if sig.get("strategy_id") in ("S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH", "R1_ALT_BTC_RESIDUAL_MR", "F1_FUNDING_RESET_FADE", "S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING", "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM", "T1_DONCHIAN_TSMOM", "T2_RS_BTC_BREAKOUT", "T3_KELTNER_TREND_4H", "C2_MTF_COMBO_BREAKOUT", "C3_ENSEMBLE_VOTE_2OF3") else self.split_tp_enabled
                     r = self.bybit.place_order(
                         sig["symbol"], side, sig_otype, float(sig.get("position_size_coins", 0) or 0),
                         float(sig.get("entry_price", 0) or 0), float(sig.get("take_profit", 0) or 0),

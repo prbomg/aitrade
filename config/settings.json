@@ -134,6 +134,8 @@
     "max_concurrent_positions": 20,
     "admit_experimental_strategies": [
       "MR1_EXTREME_FLUSH",
+      "R1_ALT_BTC_RESIDUAL_MR",
+      "F1_FUNDING_RESET_FADE",
       "S2_LIQUIDITY_SWEEP_RECLAIM",
       "B4_ORB_SESSION_BREAKOUT",
       "B5_OI_TREND_EXPANSION",

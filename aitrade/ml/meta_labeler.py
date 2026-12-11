@@ -222,6 +222,8 @@ class WalkForwardMetaLabeler:
         "T2_RS_BTC_BREAKOUT",
         "T3_KELTNER_TREND_4H",
         "MR1_EXTREME_FLUSH",
+        "R1_ALT_BTC_RESIDUAL_MR",
+        "F1_FUNDING_RESET_FADE",
         "S2_LIQUIDITY_SWEEP_RECLAIM",
         "B1_SQUEEZE_BREAKOUT",
         "B2_DONCHIAN_INTRADAY",
@@ -325,6 +327,8 @@ class WalkForwardMetaLabeler:
             "C2_MTF_COMBO_BREAKOUT",
             "C3_ENSEMBLE_VOTE_2OF3",
             "MR1_EXTREME_FLUSH",
+            "R1_ALT_BTC_RESIDUAL_MR",
+            "F1_FUNDING_RESET_FADE",
             "S2_LIQUIDITY_SWEEP_RECLAIM",
         ):
             self._candidate_samples = []
@@ -670,6 +674,7 @@ class WalkForwardMetaLabeler:
         high_rr_booster_ids = ("B6_EMA_PULLBACK_TREND", "B4_ORB_SESSION_BREAKOUT")
         booster_ids = (
             "S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH",
+            "R1_ALT_BTC_RESIDUAL_MR", "F1_FUNDING_RESET_FADE",
             "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
             "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
         )

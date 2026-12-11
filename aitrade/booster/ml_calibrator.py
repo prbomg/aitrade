@@ -27,6 +27,8 @@ class AdaptiveMLCalibrator:
         "T1_DONCHIAN_TSMOM",
         "B1_SQUEEZE_BREAKOUT",
         "MR1_EXTREME_FLUSH",
+        "R1_ALT_BTC_RESIDUAL_MR",
+        "F1_FUNDING_RESET_FADE",
         "S2_LIQUIDITY_SWEEP_RECLAIM",
         "B2_DONCHIAN_INTRADAY",
         "B4_ORB_SESSION_BREAKOUT",

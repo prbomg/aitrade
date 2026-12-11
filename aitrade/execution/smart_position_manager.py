@@ -264,6 +264,7 @@ class SmartPositionManager:
                 strat = intent["strategy_id"]
                 pure_sltp_ids = (
                     "S1_TREND_RETEST", "S2_LIQUIDITY_SWEEP_RECLAIM", "MR1_EXTREME_FLUSH",
+                    "R1_ALT_BTC_RESIDUAL_MR", "F1_FUNDING_RESET_FADE",
                     "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY",
                     "B3_VWAP_MOMENTUM_IMPULSE", "B4_ORB_SESSION_BREAKOUT", "B5_OI_TREND_EXPANSION",
                     "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
@@ -280,12 +281,57 @@ class SmartPositionManager:
                         "B6_EMA_PULLBACK_TREND",
                         "B7_FUNDING_SQUEEZE_MOMENTUM",
                         "S1_TREND_RETEST",
+                        "R1_ALT_BTC_RESIDUAL_MR",
+                        "F1_FUNDING_RESET_FADE",
                     )
                 )
+                is_b6 = "B6_EMA_PULLBACK_TREND" in strat
                 is_s1 = any(x in strat for x in pure_sltp_ids)
                 is_s3 = "S3_VWAP_RANGE" in strat
                 is_booster = strat.startswith("BOOSTER:") or any(x in strat for x in pure_sltp_ids)
                 if self.maker_tp_enabled and is_s1:
+                    # B6_EMA_PULLBACK_TREND (v70): частичная фиксация 40% Maker TP1 на +1.4R для сглаживания кривой доходности
+                    if is_b6 and not record.get("b6_tp1_done"):
+                        if record.get("b6_tp1_order"):
+                            b6_open = any(
+                                int(o.get("positionIdx") or 0) == idx
+                                and o.get("symbol") == sym
+                                and (
+                                    str(o.get("orderId") or "") == str(record.get("b6_tp1_order") or "")
+                                    or (record.get("b6_tp1_link") and str(o.get("orderLinkId") or "") == str(record.get("b6_tp1_link")))
+                                )
+                                for o in orders
+                            )
+                            if not b6_open:
+                                try:
+                                    b6_hist = self.signed_get("/v5/order/history", {"category": "linear", "symbol": sym, "orderId": record["b6_tp1_order"]}).get("result", {}).get("list", [])
+                                    if b6_hist:
+                                        b6_st = str(b6_hist[0].get("orderStatus") or "")
+                                        if b6_st == "Filled":
+                                            record["b6_tp1_done"] = True
+                                        elif b6_st in ("Cancelled", "Rejected", "Deactivated", "PartiallyFilledCanceled"):
+                                            record["b6_tp1_order"] = ""
+                                            record["b6_tp1_link"] = "b6tp1-" + uuid.uuid4().hex[:26]
+                                except Exception:
+                                    pass
+                        if not record.get("b6_tp1_order") and not record.get("b6_tp1_done") and sl_dist > 1e-9:
+                            spec_b6 = self.get_spec(sym)
+                            tp1_px_b6 = (avg + 1.4 * sl_dist) if side == "Buy" else (avg - 1.4 * sl_dist)
+                            tp1_qty_b6 = float(self.fmt_step(size * 0.40, spec_b6["qty_step"], True))
+                            rem_qty_b6 = size - tp1_qty_b6
+                            tp1_far = (tp1_px_b6 > mark * 1.001) if side == "Buy" else (0 < tp1_px_b6 < mark * 0.999)
+                            if tp1_far and tp1_qty_b6 >= spec_b6["min_qty"] and rem_qty_b6 >= spec_b6["min_qty"]:
+                                b6_link = record.setdefault("b6_tp1_link", "b6tp1-" + uuid.uuid4().hex[:26])
+                                try:
+                                    atomic_json(self.guard_path, guard)
+                                    mr1 = self.place_maker_tp_limit(sym, side, tp1_qty_b6, tp1_px_b6, idx, b6_link)
+                                    if mr1.get("orderId"):
+                                        record["b6_tp1_order"] = mr1["orderId"]
+                                        record["b6_tp1_qty"] = tp1_qty_b6
+                                        actions.append({"ok": True, "symbol": sym, "action": "B6_MAKER_TP1_40%"})
+                                except ExchangeError as b6_exc:
+                                    if not getattr(b6_exc, "uncertain", False):
+                                        record["b6_tp1_link"] = "b6tp1-" + uuid.uuid4().hex[:26]
                     if record.get("maker_tp_order"):
                         mtp_open = any(
                             int(o.get("positionIdx") or 0) == idx
@@ -308,19 +354,22 @@ class SmartPositionManager:
                                 pass
                     if not record.get("maker_tp_order"):
                         tp_full = float(p.get("takeProfit") or 0)
+                        b6_tp1_oid = str(record.get("b6_tp1_order") or "")
                         has_open_ro_tp = any(
                             int(o.get("positionIdx") or 0) == idx
                             and o.get("symbol") == sym
                             and bool(o.get("reduceOnly"))
                             and str(o.get("orderType") or "") == "Limit"
+                            and (not b6_tp1_oid or str(o.get("orderId") or "") != b6_tp1_oid)
                             for o in orders
                         )
                         tp_far_enough = (tp_full > mark * 1.001) if side == "Buy" else (0 < tp_full < mark * 0.999)
-                        if tp_full > 0 and tp_far_enough and not has_open_ro_tp:
+                        mtp_qty = max(0.0, size - float(record.get("b6_tp1_qty") or 0.0)) if (is_b6 and b6_tp1_oid and not record.get("b6_tp1_done")) else size
+                        if tp_full > 0 and tp_far_enough and not has_open_ro_tp and mtp_qty > 0:
                             mtp_link = record.setdefault("maker_tp_link", "mtp-" + uuid.uuid4().hex[:28])
                             try:
                                 atomic_json(self.guard_path, guard)
-                                mr = self.place_maker_tp_limit(sym, side, size, tp_full, idx, mtp_link)
+                                mr = self.place_maker_tp_limit(sym, side, mtp_qty, tp_full, idx, mtp_link)
                                 if mr.get("orderId"):
                                     record["maker_tp_order"] = mr["orderId"]
                                     actions.append({"ok": True, "symbol": sym, "action": "MAKER_TP_LIMIT"})

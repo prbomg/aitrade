@@ -35,6 +35,8 @@ DEFAULT_HOLD_MINUTES = {
     "S1_TREND_RETEST": 1080,
     "S2_LIQUIDITY_SWEEP_RECLAIM": 1080,
     "MR1_EXTREME_FLUSH": 720,
+    "R1_ALT_BTC_RESIDUAL_MR": 720,
+    "F1_FUNDING_RESET_FADE": 600,
     "B5_OI_TREND_EXPANSION": 720,
     "B6_EMA_PULLBACK_TREND": 720,
     "B3_VWAP_MOMENTUM_IMPULSE": 480,
@@ -255,6 +257,8 @@ class LiveShadowEngine:
                         "B6_EMA_PULLBACK_TREND",
                         "B7_FUNDING_SQUEEZE_MOMENTUM",
                         "S1_TREND_RETEST",
+                        "R1_ALT_BTC_RESIDUAL_MR",
+                        "F1_FUNDING_RESET_FADE",
                     )
                 )
                 ratchet_r = 2.0 if is_4h_sw else (1.35 if is_fast_b else 1.45)

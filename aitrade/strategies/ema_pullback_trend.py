@@ -7,7 +7,7 @@ B6_EMA_PULLBACK_TREND — вход на откате к EMA21 по направ�
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from aitrade.exchange.bybit_v5 import Candle
 from aitrade.features.indicators import calc_adx, calc_atr_series, calc_ema, calc_rsi
@@ -23,6 +23,7 @@ def generate_ema_pullback_signal(
     reference_open_px: Optional[float] = None,
     tp_rr: float = 3.0,
     max_hold_hours: int = 12,
+    oi_history: Optional[List[Any]] = None,
 ) -> Optional[TradeSignal]:
     if len(bars_15m) < 40 or len(bars_1h) < 30 or len(bars_4h) < 52:
         return None
@@ -66,6 +67,23 @@ def generate_ema_pullback_signal(
     # Фильтр живой волатильности: в штиле (<0.30% ATR15) откаты пилят стопы
     if atr_15m_pct < 0.30:
         return None
+
+    # Матрица Цена+OI: запрещаем вход в откат, если OI стремительно падает (< -1.5% за ~1ч — закрытие позиций/шорт-сквиз без новых денег)
+    oi_chg_1h_pct = 0.0
+    if oi_history and len(oi_history) >= 5:
+        try:
+            def _oi_val(item: Any) -> float:
+                if isinstance(item, dict):
+                    return float(item.get("openInterest") or item.get("value") or 0.0)
+                return float(item or 0.0)
+            oi_now = _oi_val(oi_history[-1])
+            oi_prev = _oi_val(oi_history[-5])
+            if oi_prev > 0 and oi_now > 0:
+                oi_chg_1h_pct = ((oi_now - oi_prev) / oi_prev) * 100.0
+                if oi_chg_1h_pct < -1.5:
+                    return None
+        except Exception:
+            pass
 
     # Касание/близость к EMA21 на текущей или прошлой свече + разворот RSI по тренду
     side: Optional[str] = None
@@ -131,13 +149,15 @@ def generate_ema_pullback_signal(
             f"Структурный откат к EMA21 в 4h-тренде (ADX1h={adx_1h:.1f}, RSI {rsi_prev:.1f}->{rsi_now:.1f})",
             f"PostOnly Limit, SL за экстремум отката ({stop_pct * 100:.2f}%), TP1=1.5R / TP2={min(tp_rr, 2.6):.1f}R, Hold<={max_hold_hours}ч",
         ],
-        invalidation_rule=f"SL за экстремум отката; Ratchet BE +0.15R при +1.45R; MaxHold={max_hold_hours}ч",
+        invalidation_rule=f"SL за экстремум отката; 40% Maker TP1 на +1.4R; Ratchet BE+0.20R (+1.35R) / +1.0R (+1.80R); MaxHold={max_hold_hours}ч",
         features={
             "post_only": 1.0,
             "retest_ttl_bars": 2.0,
             "max_hold_bars": float(max_hold_hours * 4),
             "adx_1h": round(adx_1h, 2),
             "rsi_14": round(rsi_now, 2),
+            "atr15": round(atr_15m, 6),
             "atr_15m_pct": round((atr_15m / entry_px) * 100.0, 3),
+            "oi_chg_1h_pct": round(oi_chg_1h_pct, 3),
         },
     )
