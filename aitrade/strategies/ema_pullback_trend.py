@@ -75,6 +75,8 @@ def generate_ema_pullback_signal(
             def _oi_val(item: Any) -> float:
                 if isinstance(item, dict):
                     return float(item.get("openInterest") or item.get("value") or 0.0)
+                if isinstance(item, (tuple, list)) and len(item) >= 2:
+                    return float(item[1] or 0.0)
                 return float(item or 0.0)
             oi_now = _oi_val(oi_history[-1])
             oi_prev = _oi_val(oi_history[-5])

@@ -16,7 +16,7 @@ from aitrade.strategies.residual_mr_btc import generate_alt_btc_residual_mr_sign
 
 class TestIntraday70AlphaPack(unittest.TestCase):
     def test_version_is_70(self):
-        self.assertEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.70")
+        self.assertGreaterEqual(DEFAULT_RELEASE_VERSION, "2026.11.29-intraday.70")
 
     def test_r1_alt_btc_residual_mr_generates_and_respects_oi_guard(self):
         ts0 = 1_700_000_000_000
@@ -45,8 +45,8 @@ class TestIntraday70AlphaPack(unittest.TestCase):
         self.assertGreater(sig.stop_loss, sig.entry_price)
         self.assertLess(sig.take_profit_2, sig.entry_price)
 
-        # Surging OI (+3%) -> institutional trend, must NOT fade
-        oi_surge = [{"openInterest": 1000.0}] * 5 + [{"openInterest": 1030.0}]
+        # Surging OI (+3%) in real Bybit tuple format (ts_ms, oi_val) -> institutional trend, must NOT fade
+        oi_surge = [(ts0 + i * 900_000, 1000.0) for i in range(5)] + [(ts0 + 5 * 900_000, 1030.0)]
         sig_blocked = generate_alt_btc_residual_mr_signal("SOLUSDT", alt_bars, btc_bars, funding_rate=0.0001, oi_history=oi_surge)
         self.assertIsNone(sig_blocked)
 

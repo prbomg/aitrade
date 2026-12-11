@@ -307,14 +307,23 @@ class SmartPositionManager:
                                     b6_hist = self.signed_get("/v5/order/history", {"category": "linear", "symbol": sym, "orderId": record["b6_tp1_order"]}).get("result", {}).get("list", [])
                                     if b6_hist:
                                         b6_st = str(b6_hist[0].get("orderStatus") or "")
-                                        if b6_st == "Filled":
+                                        b6_cum = float(b6_hist[0].get("cumExecQty") or 0.0)
+                                        if b6_st == "Filled" or (b6_st == "PartiallyFilledCanceled" and b6_cum > 0):
                                             record["b6_tp1_done"] = True
                                         elif b6_st in ("Cancelled", "Rejected", "Deactivated", "PartiallyFilledCanceled"):
                                             record["b6_tp1_order"] = ""
+                                            record["b6_tp1_qty"] = 0.0
                                             record["b6_tp1_link"] = "b6tp1-" + uuid.uuid4().hex[:26]
                                 except Exception:
                                     pass
-                        if not record.get("b6_tp1_order") and not record.get("b6_tp1_done") and sl_dist > 1e-9:
+                        has_any_ro_tp_b6 = any(
+                            int(o.get("positionIdx") or 0) == idx
+                            and o.get("symbol") == sym
+                            and bool(o.get("reduceOnly"))
+                            and str(o.get("orderType") or "") == "Limit"
+                            for o in orders
+                        )
+                        if not record.get("b6_tp1_order") and not record.get("b6_tp1_done") and not record.get("maker_tp_order") and not has_any_ro_tp_b6 and sl_dist > 1e-9:
                             spec_b6 = self.get_spec(sym)
                             tp1_px_b6 = (avg + 1.4 * sl_dist) if side == "Buy" else (avg - 1.4 * sl_dist)
                             tp1_qty_b6 = float(self.fmt_step(size * 0.40, spec_b6["qty_step"], True))

@@ -28,6 +28,8 @@ def _extract_oi_chg_1h(oi_history: Optional[List[Any]]) -> float:
         def _val(x: Any) -> float:
             if isinstance(x, dict):
                 return float(x.get("openInterest") or x.get("value") or 0.0)
+            if isinstance(x, (tuple, list)) and len(x) >= 2:
+                return float(x[1] or 0.0)
             return float(x or 0.0)
         now_v = _val(oi_history[-1])
         prev_v = _val(oi_history[-5])
@@ -54,12 +56,15 @@ def generate_alt_btc_residual_mr_signal(
     if not bars_1h or not btc_bars_1h or len(bars_1h) < 32 or len(btc_bars_1h) < 32:
         return None
 
-    # Выравниваем последние 32 бара по времени (или хвост одинаковой длины)
-    n_use = min(len(bars_1h), len(btc_bars_1h), 48)
-    alt_sub = bars_1h[-n_use:]
-    btc_sub = btc_bars_1h[-n_use:]
-    if len(alt_sub) < 32:
+    # Строгое выравнивание баров альта и BTC по timestamp (защита от 1-барного сдвига на границе часа)
+    btc_by_ts = {int(c.timestamp): c for c in btc_bars_1h}
+    paired = [(c, btc_by_ts[int(c.timestamp)]) for c in bars_1h if int(c.timestamp) in btc_by_ts]
+    paired.sort(key=lambda pair: int(pair[0].timestamp))
+    if len(paired) < 32:
         return None
+    paired = paired[-48:]
+    alt_sub = [p[0] for p in paired]
+    btc_sub = [p[1] for p in paired]
 
     # 1h доходности для оценки rolling beta альта к BTC
     r_alt = [
@@ -146,7 +151,7 @@ def generate_alt_btc_residual_mr_signal(
 
     entry_px = entry * 0.9996 if side == "Buy" else entry * 1.0004
     sl = entry_px - sl_dist if side == "Buy" else entry_px + sl_dist
-    tp1 = entry_px + sl_dist * 1.4 if side == "Buy" else entry_px - sl_dist * 1.4
+    tp1 = entry_px + sl_dist * 1.5 if side == "Buy" else entry_px - sl_dist * 1.5
     tp2 = entry_px + sl_dist * tp_rr if side == "Buy" else entry_px - sl_dist * tp_rr
     if sl <= 0 or tp1 <= 0 or tp2 <= 0:
         return None

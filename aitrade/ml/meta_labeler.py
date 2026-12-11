@@ -678,7 +678,7 @@ class WalkForwardMetaLabeler:
             "B1_SQUEEZE_BREAKOUT", "B2_DONCHIAN_INTRADAY", "B4_ORB_SESSION_BREAKOUT",
             "B5_OI_TREND_EXPANSION", "B6_EMA_PULLBACK_TREND", "B7_FUNDING_SQUEEZE_MOMENTUM",
         )
-        if signal.strategy_id == "T1_DONCHIAN_TSMOM":
+        if signal.strategy_id in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H"):
             req_prob = 0.50
         elif signal.strategy_id in high_rr_booster_ids:
             req_prob = min(self.booster_min_win_prob, 0.45)

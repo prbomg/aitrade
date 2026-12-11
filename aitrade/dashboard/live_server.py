@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.70"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.71"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -2191,7 +2191,7 @@ class ControlCenterState:
                     else:
                         exec_queue.append(("BOOSTER", s))
                 else:
-                    req_core_prob = 0.50 if s_id_cur == "T1_DONCHIAN_TSMOM" else (0.60 if s_id_cur in ("S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING") else min_prob)
+                    req_core_prob = 0.50 if s_id_cur in ("T1_DONCHIAN_TSMOM", "T3_KELTNER_TREND_4H") else (0.60 if s_id_cur in ("S3_VWAP_RANGE", "AUTOTRADE_MOMENTUM_FUNDING") else min_prob)
                     if not trade_core:
                         _log_demo_decision(self.bybit, s, "CORE", "SKIPPED", "Автотрейдинг Core выключен или скан без торговли")
                     elif self.entry_paused.is_set():

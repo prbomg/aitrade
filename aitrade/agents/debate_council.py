@@ -77,7 +77,7 @@ class MultiAgentDebateCouncil:
         is_breakout_like = (not is_4h_swing) and any(
             k in sid_u for k in ("BREAKOUT", "IMPULSE", "EXPANSION", "COMBO")
         )
-        is_range_mr = ("RANGE" in sid_u or ("MR" in sid_u and "MR1_EXTREME_FLUSH" not in sid_u))
+        is_range_mr = ("RANGE" in sid_u or ("MR" in sid_u and "MR1_EXTREME_FLUSH" not in sid_u and "R1_ALT_BTC_RESIDUAL_MR" not in sid_u))
         # После сброса сессионного VWAP в 00:00 UTC первые 3 часа std зажат min_std=0.35% — расширяем порог до 3.5σ
         vwap_chase_lim = 2.6
         if ctx.candles_15m:

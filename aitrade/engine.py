@@ -85,6 +85,8 @@ STRATEGY_FAMILIES: Dict[str, str] = {
     "S1_TREND_RETEST": "BREAKOUT_RETEST",
     "S2_LIQUIDITY_SWEEP_RECLAIM": "LIQUIDITY_SFP",
     "MR1_EXTREME_FLUSH": "EXTREME_MR",
+    "R1_ALT_BTC_RESIDUAL_MR": "RESIDUAL_STAT_ARB",
+    "F1_FUNDING_RESET_FADE": "FUNDING_CYCLE",
     "S3_VWAP_RANGE": "RANGE_MR",
 }
 
@@ -225,7 +227,8 @@ class AITradeCombineEngine:
 
         in_liquid_hours = is_in_autotrade_liquid_window(last_ts_ms, self.settings)
         in_weekend_chop = is_weekend_chop_utc(last_ts_ms) if last_ts_ms else False
-        btc_ctx_for_gate = ctx_by_sym.get("BTCUSDT") or next(iter(ctx_by_sym.values()), None)
+        btc_ctx = ctx_by_sym.get("BTCUSDT")
+        btc_ctx_for_gate = btc_ctx or next(iter(ctx_by_sym.values()), None)
         coarse_gate = evaluate_coarse_regime_gate(btc_ctx_for_gate.candles_1h if btc_ctx_for_gate is not None else [])
 
         diag: Dict[str, Dict[str, Any]] = {
@@ -816,16 +819,38 @@ class AITradeCombineEngine:
                 else "Вне 15-мин окна закрытия 1h-бара"
             )
 
+        if diag["R1_ALT_BTC_RESIDUAL_MR"]["approved"] > 0:
+            diag["R1_ALT_BTC_RESIDUAL_MR"]["idle_reason"] = "Есть одобренный сигнал R1 (Residual Stat-Arb)"
+        elif not diag["R1_ALT_BTC_RESIDUAL_MR"]["idle_reason"]:
+            p_r1 = diag["R1_ALT_BTC_RESIDUAL_MR"]["pairs_checked"]
+            diag["R1_ALT_BTC_RESIDUAL_MR"]["idle_reason"] = (
+                f"Нет остаточного отклонения альта к BTC |Z| >= 2.2σ на {p_r1} парах"
+                if p_r1 > 0
+                else "Вне 15-мин окна закрытия 1h-бара или нет данных BTC"
+            )
+
+        if diag["F1_FUNDING_RESET_FADE"]["approved"] > 0:
+            diag["F1_FUNDING_RESET_FADE"]["idle_reason"] = "Есть одобренный сигнал F1 (Funding Reset Fade)"
+        elif not diag["F1_FUNDING_RESET_FADE"]["idle_reason"]:
+            p_f1 = diag["F1_FUNDING_RESET_FADE"]["pairs_checked"]
+            diag["F1_FUNDING_RESET_FADE"]["idle_reason"] = (
+                f"Нет перегретого фандинга |FR| >= 0.025% в окне 8h-клиринга на {p_f1} парах"
+                if p_f1 > 0
+                else "Нет подходящих пар для F1"
+            )
+
         tier_ranks = {
             "T1_DONCHIAN_TSMOM": 0,
+            "T3_KELTNER_TREND_4H": 0,
             "B1_SQUEEZE_BREAKOUT": 1,
             "MR1_EXTREME_FLUSH": 2,
+            "R1_ALT_BTC_RESIDUAL_MR": 2,
+            "F1_FUNDING_RESET_FADE": 2,
             "S2_LIQUIDITY_SWEEP_RECLAIM": 3,
             "C3_ENSEMBLE_VOTE_2OF3": 4,
             "C2_MTF_COMBO_BREAKOUT": 5,
             "B6_EMA_PULLBACK_TREND": 6,
             "T2_RS_BTC_BREAKOUT": 7,
-            "T3_KELTNER_TREND_4H": 8,
             "B4_ORB_SESSION_BREAKOUT": 9,
             "B5_OI_TREND_EXPANSION": 10,
             "B7_FUNDING_SQUEEZE_MOMENTUM": 11,
