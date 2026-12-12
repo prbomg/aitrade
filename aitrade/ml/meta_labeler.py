@@ -444,6 +444,7 @@ class WalkForwardMetaLabeler:
                 ledger = Ledger(db_path)
                 closed_rows = ledger.attribute(ledger.records("closed"))
                 intents_map, _, _ = ledger._execution_lifecycles()
+                grouped_by_iid: Dict[str, Dict[str, Any]] = {}
                 for r in closed_rows:
                     iid = str(r.get("entry_intent_id") or "")
                     if not iid or iid not in intents_map:
@@ -462,19 +463,44 @@ class WalkForwardMetaLabeler:
                     feats = ((intent_obj.get("signal_context") or {}).get("features") or {})
                     if not isinstance(feats, dict) or "vwap_zscore" not in feats:
                         continue
+                    pnl_part = float(r.get("closedPnl", 0.0) or 0.0)
+                    qty_part = float(r.get("closedSize") or r.get("qty") or 0.0)
+                    s_ms_part = int(r.get("entry_created_ms") or r.get("createdTime") or 0)
+                    e_ms_part = int(r.get("updatedTime") or s_ms_part + 900_000)
+                    agg = grouped_by_iid.get(iid)
+                    if agg is None:
+                        grouped_by_iid[iid] = {
+                            "intent_obj": intent_obj,
+                            "feats": feats,
+                            "avg_entry_px": float(r.get("avgEntryPrice") or 0.0),
+                            "pnl": pnl_part,
+                            "qty": qty_part,
+                            "s_ms": s_ms_part,
+                            "e_ms": e_ms_part,
+                        }
+                    else:
+                        agg["pnl"] += pnl_part
+                        agg["qty"] += qty_part
+                        if s_ms_part > 0:
+                            agg["s_ms"] = min(agg["s_ms"], s_ms_part) if agg["s_ms"] > 0 else s_ms_part
+                        agg["e_ms"] = max(agg["e_ms"], e_ms_part)
+
+                for iid, agg in grouped_by_iid.items():
+                    intent_obj = agg["intent_obj"]
+                    feats = agg["feats"]
                     vec = [
                         max(-1.8, min(1.8, float(feats.get("vwap_zscore", 0.0)))),
                         (float(feats.get("rsi_14", 50.0)) - 50.0) / 50.0,
                         min(float(feats.get("rvol", 1.5)), 2.2) / 2.2,
                         max(-1.0, min(1.0, float(feats.get("clv_proxy", feats.get("obi_smoothed", 0.0))))),
                     ]
-                    pnl = float(r.get("closedPnl", 0.0) or 0.0)
-                    entry_px = float(intent_obj.get("entry") or r.get("avgEntryPrice") or 0.0)
-                    qty = float(r.get("closedSize") or r.get("qty") or intent_obj.get("qty") or 0.0)
+                    pnl = float(agg["pnl"])
+                    entry_px = float(intent_obj.get("entry") or agg["avg_entry_px"] or 0.0)
+                    qty = float(agg["qty"] or intent_obj.get("qty") or 0.0)
                     notional = max(entry_px * qty, 10.0)
                     ret_pct = (pnl / notional) * 100.0
-                    s_ms = int(r.get("entry_created_ms") or r.get("createdTime") or 0)
-                    e_ms = int(r.get("updatedTime") or s_ms + 900_000)
+                    s_ms = int(agg["s_ms"])
+                    e_ms = int(agg["e_ms"] or s_ms + 900_000)
                     lx.append(vec)
                     ly.append(1.0 if pnl > 0 else 0.0)
                     lr.append(ret_pct)
@@ -718,8 +744,16 @@ class WalkForwardMetaLabeler:
             signal.expected_return_pct = exp_ret
             signal.cost_threshold_pct = cost_threshold_pct
             signal.dissimilarity_index = di_value
-            # Even in cold-start/Demo Lab, block signals whose empirical E[R] <= 0 when >= 15 real trades exist
-            cold_ev_ok = (exp_ret > 0.0) if len(X_train) >= 15 else True
+            # Rolling 25-trade EV check with 48h cooldown auto-release (prevents permanent cold-start deadlock)
+            cold_ev_ok = True
+            if len(X_train) >= 25:
+                y_rec = y_train[-25:]
+                wr_rec = sum(y_rec) / len(y_rec)
+                ev_rec = wr_rec * ev_target_pct - (1.0 - wr_rec) * stop_pct - total_roundtrip_cost_pct
+                last_end_ms = max((iv[1] for iv in intervals[-25:]), default=0) if intervals else 0
+                now_ref_ms = int(ctx.candles_15m[-1].timestamp + 900_000) if getattr(ctx, "candles_15m", None) else int(time.time() * 1000)
+                cooling_expired = (last_end_ms > 0 and (now_ref_ms - last_end_ms) >= 48 * 3_600_000)
+                cold_ev_ok = (ev_rec > 0.0) or cooling_expired
             signal.passed_ml_filter = bool(
                 is_wfa_ok
                 and cold_ev_ok
@@ -731,7 +765,7 @@ class WalkForwardMetaLabeler:
         # Даже при >= 100 сэмплах стратегия, явно заблокированная WFA (и не входящая в Demo Lab), не должна оживать
         if wfa_validated is False or (
             wfa_validated is None
-            and wfa_artifact_ok is False
+            and (wfa_artifact_ok is False or (wfa_artifact_ok is None and signal.strategy_id not in self.WFA_APPROVED_STRATEGIES))
             and not (self.demo_lab_enabled and signal.strategy_id in self.demo_lab_strategies)
         ):
             signal.features["ml_calibration_status"] = "BLOCKED_BY_WFA"

@@ -37,7 +37,7 @@ from aitrade.execution.limit_chaser import SmartLimitChaser
 
 
 STATE_FILE = BASE_DIR / "data" / "ui_state.json"
-DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.71"
+DEFAULT_RELEASE_VERSION = "2026.11.29-intraday.72"
 
 STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
     "T1_DONCHIAN_TSMOM": {
@@ -383,6 +383,8 @@ class BybitV5DirectController:
         positions=[r for r in rows if float(r.get('size') or 0)>0]
         for r in positions:
             intent=self.ledger.active_intent(r['symbol'],r.get('side'),r.get('size'))
+            if not intent and callable(getattr(self.ledger,'active_or_partial_intent',None)):
+                intent=self.ledger.active_or_partial_intent(r['symbol'],r.get('side'),r.get('size'))
             strategy=intent['strategy_id'] if intent else 'UNATTRIBUTED'
             r['entry_intent_id']=intent['intent_id'] if intent else ''
             r['opened_ms']=intent['opened_ms'] if intent else 0
@@ -635,7 +637,7 @@ class BybitV5DirectController:
             busy={p['symbol'] for p in positions}|{o['symbol'] for o in orders}
             demo_lab_cfg=self.engine.settings.get('demo_lab',{}) if isinstance(self.engine.settings,dict) else {}
             demo_lab_on=bool(demo_lab_cfg.get('enabled',False) and self.base_url=='https://api-demo.bybit.com')
-            is_t1_core='T1_DONCHIAN_TSMOM' in str(strategy_id)
+            is_t1_core=any(k in str(strategy_id) for k in ('T1_DONCHIAN_TSMOM','T3_KELTNER_TREND_4H'))
             cfg_core_slots=int(getattr(owner,'core_max_positions',3) or 3) if owner else 3
             max_busy=int(demo_lab_cfg.get('max_concurrent_positions',20) or 20) if demo_lab_on else (2 if is_isolated_booster else (max(4 if is_t1_core else 3,cfg_core_slots) if str(strategy_id).startswith('CORE') else 3))
             if symbol in busy or len(busy)>=max_busy:raise ValueError('Лимит позиций/заявок или повторный символ')
@@ -764,7 +766,7 @@ class BybitV5DirectController:
             if totalrisk>portfolio_cap_usd*total_risk_cap:raise ValueError(f'Совокупный риск выше {int(total_risk_cap*100)}%')
             if owner and (strategy_id.startswith('BOOSTER') or strategy_id.startswith('CORE')) and owner.entry_paused.is_set():raise ValueError('Вход остановлен пользователем')
             intent_id='at-'+uuid.uuid4().hex[:30]
-            hold_min=14400 if is_t1_core else (10080 if 'T3_KELTNER_TREND_4H' in str(strategy_id) else (2880 if 'T2_RS_BTC_BREAKOUT' in str(strategy_id) else (2160 if 'C2_MTF_COMBO_BREAKOUT' in str(strategy_id) else (1440 if 'C3_ENSEMBLE_VOTE_2OF3' in str(strategy_id) else (1080 if any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','B1_SQUEEZE_BREAKOUT','B2_DONCHIAN_INTRADAY','B7_FUNDING_SQUEEZE_MOMENTUM')) else (720 if any(k in str(strategy_id) for k in ('MR1_EXTREME_FLUSH','R1_ALT_BTC_RESIDUAL_MR','B5_OI_TREND_EXPANSION','B6_EMA_PULLBACK_TREND')) else (600 if 'F1_FUNDING_RESET_FADE' in str(strategy_id) else (480 if any(k in str(strategy_id) for k in ('AUTOTRADE_MOMENTUM_FUNDING','B3_VWAP_MOMENTUM_IMPULSE','B4_ORB_SESSION_BREAKOUT')) else (240 if 'S3_VWAP_RANGE' in str(strategy_id) else (180 if strategy_id.startswith('BOOSTER') else 0))))))))))
+            hold_min=14400 if 'T1_DONCHIAN_TSMOM' in str(strategy_id) else (10080 if 'T3_KELTNER_TREND_4H' in str(strategy_id) else (2880 if 'T2_RS_BTC_BREAKOUT' in str(strategy_id) else (2160 if 'C2_MTF_COMBO_BREAKOUT' in str(strategy_id) else (1440 if 'C3_ENSEMBLE_VOTE_2OF3' in str(strategy_id) else (1080 if any(k in str(strategy_id) for k in ('S1_TREND_RETEST','S2_LIQUIDITY_SWEEP_RECLAIM','B1_SQUEEZE_BREAKOUT','B2_DONCHIAN_INTRADAY','B7_FUNDING_SQUEEZE_MOMENTUM')) else (720 if any(k in str(strategy_id) for k in ('MR1_EXTREME_FLUSH','R1_ALT_BTC_RESIDUAL_MR','B5_OI_TREND_EXPANSION','B6_EMA_PULLBACK_TREND')) else (600 if 'F1_FUNDING_RESET_FADE' in str(strategy_id) else (480 if any(k in str(strategy_id) for k in ('AUTOTRADE_MOMENTUM_FUNDING','B3_VWAP_MOMENTUM_IMPULSE','B4_ORB_SESSION_BREAKOUT')) else (240 if 'S3_VWAP_RANGE' in str(strategy_id) else (180 if strategy_id.startswith('BOOSTER') else 0))))))))))
             _rm=getattr(owner,'release_manifest',None)
             rel_ver=_rm.get('version',DEFAULT_RELEASE_VERSION) if isinstance(_rm,dict) else DEFAULT_RELEASE_VERSION
             sig_ctx=signal_context if isinstance(signal_context,dict) else {}
@@ -920,6 +922,8 @@ class ControlCenterState:
             self.settings.setdefault("demo_lab", {})["enabled"] = bool(saved["demo_lab_override"])
             self.settings.setdefault("exchange", {})["mode"] = "demo" if "api-demo" in self.bybit.base_url else "live"
             self.regime_guard.demo_lab_enabled = self._is_demo_lab_active()
+            if hasattr(self.engine, "risk_engine"):
+                self.engine.risk_engine.demo_lab_enabled = self.regime_guard.demo_lab_enabled
             if hasattr(self.engine, "ml_labeler"):
                 self.engine.ml_labeler._demo_lab_override = None
 
@@ -1556,6 +1560,8 @@ class ControlCenterState:
             if avg_px <= 0 or not p.get("entry_intent_id"):
                 continue
             intent = ctrl.ledger.active_intent(sym, side, size_str)
+            if not intent and callable(getattr(ctrl.ledger, "active_or_partial_intent", None)):
+                intent = ctrl.ledger.active_or_partial_intent(sym, side, size_str)
             plan = (intent or {}).get("exit_plan", {})
             strat_s = str(p.get("strategy_id") or "")
             fallback_hold = (
@@ -2141,7 +2147,7 @@ class ControlCenterState:
                 else sum(1 for o in core_entry_orders if str(o.get("strategy_id") or "").startswith("BOOSTER:") and str(o.get("symbol") or "") not in booster_pos_syms)
             )
             booster_slots = max(0, max_b_slots - len(booster_pos) - b_busy_extra)
-            eff_core_max = max(self.core_max_positions, 8) if demo_lab_active else self.core_max_positions
+            eff_core_max = self.core_max_positions if is_vcomp_active else (max(self.core_max_positions, 8) if demo_lab_active else self.core_max_positions)
             core_pos_only = [p for p in (self.bybit.get_positions() if b_ctrl_default is not self.bybit else positions) if str(p.get("strategy_id", "")).startswith("CORE:")]
             core_pos_syms = {str(p.get("symbol") or "") for p in core_pos_only}
             c_busy_extra = (
@@ -2418,7 +2424,7 @@ class ControlCenterState:
             if not g_rec:
                 prefix = f"{acc_url}:{sym}:{p_idx}:"
                 g_rec = next((v for k, v in g_map.items() if str(k).startswith(prefix)), None) or {}
-            expected_tp1_id = str(g_rec.get("tp1_order") or "").strip()
+            expected_tp1_id = str(g_rec.get("tp1_order") or g_rec.get("b6_tp1_order") or "").strip()
             tp1_ord = None
             if expected_tp1_id:
                 tp1_ord = next((
@@ -2508,9 +2514,9 @@ class ControlCenterState:
         port_risk_used = float(port_risk_info["risk_usd"])
         core_open_cnt = sum(1 for p in positions if str(p.get("strategy_id", "")).startswith("CORE:"))
         booster_open_cnt = sum(1 for p in positions if str(p.get("strategy_id", "")).startswith("BOOSTER:"))
-        core_eff_max = max(self.core_max_positions, 8) if demo_lab_on else self.core_max_positions
         booster_cfg_max = int(booster_metrics.get("max_positions", 2) or 2)
         is_vcomp_ui = bool(booster_metrics.get("virtual_compounding", False))
+        core_eff_max = self.core_max_positions if is_vcomp_ui else (max(self.core_max_positions, 8) if demo_lab_on else self.core_max_positions)
         booster_eff_max = min(4, booster_cfg_max) if is_vcomp_ui else (max(booster_cfg_max, 12) if demo_lab_on else booster_cfg_max)
         max_conc_cfg = int(demo_lab_cfg_st.get("max_concurrent_positions", 20) or 20) if demo_lab_on else (core_eff_max + booster_eff_max)
         effective_limits = {
@@ -2694,7 +2700,7 @@ class ControlCenterState:
                 continue
             er = str(tr.get("exit_reason") or "").upper()
             pnl_tr = float(tr.get("closed_pnl_usd") or 0.0)
-            if er in ("SL", "TRAILING") and pnl_tr > 0:
+            if er == "RATCHET_BE" or (er in ("SL", "TRAILING") and pnl_tr > 0):
                 demo_exit_counts["RATCHET_BE"] += 1
             elif er == "TRAILING":
                 demo_exit_counts["SL"] += 1
@@ -3099,6 +3105,7 @@ def create_wsgi_app(state: ControlCenterState):
                             state.booster_bybit.spm.guard_path = BASE_DIR / "data" / "position_guard_booster.json"
                             state.booster_bybit.spm.breakeven_trigger_pct = state.bybit.spm.breakeven_trigger_pct
                             state.booster_bybit.spm.trailing_step_pct = state.bybit.spm.trailing_step_pct
+                            state.booster_bybit.spm.maker_tp_enabled = True
                             state.booster_bybit.owner = state
                             b_chaser = SmartLimitChaser(state.booster_bybit.spm, state.ws_hub, BASE_DIR / "data", stats_filename="chaser_stats_booster.json")
                             b_chaser.enabled = state.limit_chaser.enabled
@@ -3267,6 +3274,8 @@ def create_wsgi_app(state: ControlCenterState):
                     if hasattr(state, "engine") and hasattr(state.engine, "ml_labeler"):
                         state.engine.ml_labeler._demo_lab_override = None
                     state.regime_guard.demo_lab_enabled = state._is_demo_lab_active()
+                    if hasattr(state, "engine") and hasattr(state.engine, "risk_engine"):
+                        state.engine.risk_engine.demo_lab_enabled = state.regime_guard.demo_lab_enabled
                     ret_msg = "Режим Demo Lab " + ("ВКЛЮЧЕН (допуск экспериментальных стратегий на Demo)" if new_dl else "ВЫКЛЮЧЕН (только WFA PASSED)")
                     state.add_log("🧪 " + ret_msg)
 

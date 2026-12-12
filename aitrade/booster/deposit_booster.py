@@ -223,12 +223,31 @@ class DepositBoosterManager:
         now_sec = time.time()
         state_dirty = False
 
+        grouped_trades: List[Dict[str, Any]] = []
+        by_iid: Dict[str, Dict[str, Any]] = {}
         for item in closed_pnl_list:
             if not belongs(item):
                 continue
+            iid_b = str(item.get("entry_intent_id") or "").strip()
             sym = str(item.get("symbol", ""))
             upd_ms = int(item.get("updatedTime", 0) or item.get("createdTime", 0) or 0)
             pnl = float(item.get("closedPnl", 0) or 0)
+            if iid_b:
+                g = by_iid.get(iid_b)
+                if g is None:
+                    g = {"symbol": sym, "upd_ms": upd_ms, "pnl": pnl}
+                    by_iid[iid_b] = g
+                    grouped_trades.append(g)
+                else:
+                    g["pnl"] += pnl
+                    g["upd_ms"] = max(g["upd_ms"], upd_ms)
+            else:
+                grouped_trades.append({"symbol": sym, "upd_ms": upd_ms, "pnl": pnl})
+
+        for g_tr in grouped_trades:
+            sym = g_tr["symbol"]
+            upd_ms = g_tr["upd_ms"]
+            pnl = g_tr["pnl"]
 
             if not training_mode and upd_ms >= limits_ms and pnl <= -1.0 and upd_ms > 0:
                 loss_ts = upd_ms / 1000.0

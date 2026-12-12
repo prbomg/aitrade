@@ -397,7 +397,7 @@ class AITradeCombineEngine:
                 if ctx.screener.spread_pct <= 0.15 and len(ctx.candles_1h) >= 35:
                     ref_px_live = ctx.orderbook.mid_price if ctx.orderbook.mid_price > 0 else ctx.candles_15m[-1].close
                     ref_15m_close_ms = (int(ctx.candles_15m[-1].timestamp) + 900_000) if ctx.candles_15m else None
-                    is_fresh_1h = _is_fresh_bar_close(int(ctx.candles_1h[-1].timestamp), 3_600_000, ref_15m_close_ms, 0)
+                    is_fresh_1h = _is_fresh_bar_close(int(ctx.candles_1h[-1].timestamp), 3_600_000, ref_15m_close_ms, 15 * 60_000)
                     is_fresh_4h = (
                         len(ctx.candles_4h) >= 35
                         and _is_fresh_bar_close(int(ctx.candles_4h[-1].timestamp), 14_400_000, ref_15m_close_ms, 15 * 60_000)

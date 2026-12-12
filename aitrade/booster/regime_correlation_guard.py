@@ -234,6 +234,10 @@ class RegimeAndCorrelationGuard:
             # Жёсткий контроль корреляции для Разгона даже в Demo Lab: не более 2 однонаправленных позиций и 1 на сектор
             eff_max_sector = max(1, self.max_same_sector)
             eff_max_dir = max(2, self.max_same_direction_total)
+        elif is_core_strat and is_t1_4h:
+            # 4h свинги Core (T1/T3) держат позиции 5-10 дней: не более 4 однонаправленных и 2 на сектор, чтобы не занимать все топ-альты на общем счёте
+            eff_max_sector = max(2, self.max_same_sector)
+            eff_max_dir = max(4, self.max_same_direction_total)
         elif self.demo_lab_enabled:
             eff_max_sector = max(6, self.max_same_sector)
             eff_max_dir = max(14, self.max_same_direction_total)

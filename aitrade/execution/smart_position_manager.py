@@ -228,15 +228,21 @@ class SmartPositionManager:
         positions=[p for p in self.paged_get("/v5/position/list",{"category":"linear","settleCoin":"USDT","limit":200}) if float(p.get("size") or 0)>0]
         orders=self.paged_get("/v5/order/realtime",{"category":"linear","settleCoin":"USDT","limit":50})
         guard=self.load_guard()
-        actions=[];active=set()
+        actions=[];active=set();open_prefixes=set()
         for p in positions:
             sym=p["symbol"];side=p["side"];idx=int(p.get("positionIdx") or 0);size=float(p["size"]);avg=float(p["avgPrice"]);mark=float(p["markPrice"])
+            open_prefixes.add(f"{self.base_url}:{sym}:{idx}:")
             intent=self.ledger.active_intent(sym,side,size) if self.ledger else None
+            if not intent and self.ledger and callable(getattr(self.ledger, "active_or_partial_intent", None)):
+                intent=self.ledger.active_or_partial_intent(sym,side,size)
             if not intent:
                 if float(p.get('stopLoss') or 0)<=0:actions.append({'ok':False,'symbol':sym,'action':'UNOWNED_MISSING_STOP_LOSS'})
                 continue
             key=self.base_url+":"+sym+":"+str(idx)+":"+intent['intent_id'];active.add(key)
-            record=guard.setdefault(key,{"tp1_link":"tp-"+uuid.uuid4().hex[:30],"tp1_order":"","tp1_done":False})
+            record=guard.setdefault(key,{})
+            record.setdefault("tp1_link","tp-"+uuid.uuid4().hex[:30])
+            record.setdefault("tp1_order","")
+            record.setdefault("tp1_done",False)
             record.setdefault("tp1_target_qty",size*.3)
             record.setdefault("tp1_filled_qty",0.)
             try:
@@ -342,16 +348,33 @@ class SmartPositionManager:
                                     if not getattr(b6_exc, "uncertain", False):
                                         record["b6_tp1_link"] = "b6tp1-" + uuid.uuid4().hex[:26]
                     if record.get("maker_tp_order"):
-                        mtp_open = any(
-                            int(o.get("positionIdx") or 0) == idx
-                            and o.get("symbol") == sym
-                            and (
-                                str(o.get("orderId") or "") == str(record.get("maker_tp_order") or "")
-                                or (record.get("maker_tp_link") and str(o.get("orderLinkId") or "") == str(record.get("maker_tp_link")))
-                            )
-                            for o in orders
+                        mtp_ord = next(
+                            (
+                                o for o in orders
+                                if int(o.get("positionIdx") or 0) == idx
+                                and o.get("symbol") == sym
+                                and (
+                                    str(o.get("orderId") or "") == str(record.get("maker_tp_order") or "")
+                                    or (record.get("maker_tp_link") and str(o.get("orderLinkId") or "") == str(record.get("maker_tp_link")))
+                                )
+                            ),
+                            None,
                         )
-                        if not mtp_open:
+                        mtp_open = mtp_ord is not None
+                        # Если у B6 нет активного 40% TP1 (отменён PostOnly или частично исполнен), а основной Maker TP покрывает < 100% остатка — перевыставляем на весь остаток
+                        if mtp_open and is_b6 and not record.get("b6_tp1_order"):
+                            spec_chk = self.get_spec(sym)
+                            mtp_leaves = float(mtp_ord.get("leavesQty") or mtp_ord.get("qty") or 0.0)
+                            if 0 < mtp_leaves < size - float(spec_chk["qty_step"]):
+                                try:
+                                    self.signed_post("/v5/order/cancel", {"category": "linear", "symbol": sym, "orderId": mtp_ord.get("orderId") or record["maker_tp_order"]})
+                                    orders = [o for o in orders if str(o.get("orderId") or "") != str(mtp_ord.get("orderId") or "")]
+                                    record["maker_tp_order"] = ""
+                                    record["maker_tp_link"] = "mtp-" + uuid.uuid4().hex[:28]
+                                    mtp_open = False
+                                except Exception:
+                                    pass
+                        if not mtp_open and record.get("maker_tp_order"):
                             try:
                                 m_hist = self.signed_get("/v5/order/history", {"category": "linear", "symbol": sym, "orderId": record["maker_tp_order"]}).get("result", {}).get("list", [])
                                 if m_hist:
@@ -475,6 +498,6 @@ class SmartPositionManager:
                         self.activate_trailing_stop(sym,mark,trail_step,idx);actions.append({"ok":True,"symbol":sym,"action":"TRAILING"})
             except Exception as exc:
                 actions.append({"ok":False,"symbol":sym,"action":"PROTECTION_ERROR","error":str(exc)[:200]})
-        guard={k:v for k,v in guard.items() if k in active or not k.startswith(self.base_url+":")}
+        guard={k:v for k,v in guard.items() if k in active or not k.startswith(self.base_url+":") or any(k.startswith(pfx) for pfx in open_prefixes)}
         atomic_json(self.guard_path,guard)
         return actions

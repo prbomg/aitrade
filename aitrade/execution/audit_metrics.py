@@ -572,7 +572,7 @@ def compute_live_strategy_metrics(
         pv = float(tr.get("closed_pnl_usd") or 0.0)
         demo_port_curve.append(round(demo_port_curve[-1] + pv, 2))
         er = str(tr.get("exit_reason") or "").upper()
-        if er in ("SL", "TRAILING") and pv > 0:
+        if er == "RATCHET_BE" or (er in ("SL", "TRAILING") and pv > 0):
             demo_exit_totals["RATCHET_BE"] += 1
         elif er == "TRAILING":
             demo_exit_totals["SL"] += 1

@@ -245,6 +245,43 @@ class Ledger:
         if size is not None and abs(qty-float(size))>max(1e-8,float(size)*1e-7):return None
         iid=next(iter(owners))
         return dict(intents[iid],remaining_qty=qty,opened_ms=min(p['opened_ms'] for p in active))
+    def active_or_partial_intent(self, symbol, side, size=None):
+        """Безопасный резолвер интента для живых позиций в 10-секундном окне до синхронизации executions:
+        1) точное совпадение active_intent(symbol, side, size);
+        2) частичное закрытие (size < remaining_qty единственного владельца при наличии reduceOnly ордера);
+        3) свежий вход (до 90с), ещё не попавший в exchange_records(executions).
+        """
+        exact = self.active_intent(symbol, side, size)
+        if exact is not None or size is None:
+            return exact
+        req_sz = float(size or 0.0)
+        if req_sz <= 0:
+            return None
+        base = self.active_intent(symbol, side)
+        if base is not None:
+            rem_q = float(base.get('remaining_qty') or 0.0)
+            if 0 < req_sz <= rem_q + 1e-8:
+                return dict(base, remaining_qty=req_sz)
+        cutoff = time.time() - 90.0
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT id, created, strategy, symbol, payload FROM intents "
+                "WHERE environment=? AND symbol=? AND created>=? AND status IN ('FILLED','PARTIAL','PENDING','SUBMITTING') "
+                "ORDER BY created DESC LIMIT 3",
+                (self.environment, symbol, cutoff),
+            ).fetchall()
+        matched = []
+        for iid, created, strat, sym, raw in rows:
+            p = json.loads(raw) if raw else {}
+            if side and p.get('side') and str(p.get('side')) != str(side):
+                continue
+            max_q = float(p.get('requestedQty') or p.get('qty') or 0.0)
+            if max_q > 0 and req_sz <= max_q + 1e-8:
+                matched.append((iid, created, strat, sym, p))
+        if len(matched) == 1:
+            iid, created, strat, sym, p = matched[0]
+            return dict(p, strategy_id=strat, symbol=sym, created=created, intent_id=iid, remaining_qty=req_sz, opened_ms=int(created * 1000))
+        return None
     def latest_strategy(self, symbol, side=None):
         if side is None:return 'UNATTRIBUTED'
         p=self.active_intent(symbol,side)

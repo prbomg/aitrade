@@ -131,7 +131,7 @@ def generate_extreme_flush_mr_signal(
         invalidation_rule=f"SL = max(1.5%, 2.0*ATR1h); TP2={tp_rr:.1f}R; MaxHold={max_hold_bars}h",
         features={
             "z_score_24h": round(z_score, 3),
-            "rsi_14": round(rsi_14, 2),
+            "rsi_1h": round(rsi_14, 2),
             "funding_rate": float(funding_rate),
             "atr1h": float(atr_1h),
             "oi_delta_pct": round(oi_delta_pct, 3) if oi_delta_pct is not None else 0.0,

@@ -74,7 +74,12 @@ class MultiAgentDebateCouncil:
         reject_note = ""
         sid_u = str(signal.strategy_id or "").upper()
         is_4h_swing = str(signal.timeframe) in ("240", "4h") or any(k in sid_u for k in ("TSMOM", "TREND_4H"))
-        is_breakout_like = (not is_4h_swing) and any(
+        is_vol_squeeze = "SQUEEZE_BREAKOUT" in sid_u
+        is_passive_post_only = (
+            str(signal.order_type) == "Limit"
+            and bool((signal.features or {}).get("post_only"))
+        )
+        is_breakout_like = (not is_4h_swing) and (not is_vol_squeeze) and any(
             k in sid_u for k in ("BREAKOUT", "IMPULSE", "EXPANSION", "COMBO")
         )
         is_range_mr = ("RANGE" in sid_u or ("MR" in sid_u and "MR1_EXTREME_FLUSH" not in sid_u and "R1_ALT_BTC_RESIDUAL_MR" not in sid_u))
@@ -101,7 +106,7 @@ class MultiAgentDebateCouncil:
         ):
             conflict_blocked = True
             reject_note = f"Анти-чейзинг: вход в пробой на экстремальном растяжении VWAP ({vwap_z:+.2f}σ)"
-        elif str(signal.timeframe) in ("5", "15") and (
+        elif (not is_passive_post_only) and str(signal.timeframe) in ("5", "15") and (
             (is_long and ctx.micro.weighted_obi_top5 <= -0.35)
             or (not is_long and ctx.micro.weighted_obi_top5 >= 0.35)
         ):

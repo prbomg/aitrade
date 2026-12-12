@@ -54,10 +54,10 @@ def generate_ema_pullback_signal(
     rsi_now, rsi_prev = rsi_s[-1], rsi_s[-2]
     last_bar = bars_15m[-1]
     prev_bar = bars_15m[-2]
-    # Запрет мёртвого ночного окна 21:00–23:59 UTC (0% WR на 12 сделках Real Demo)
+    # Запрет неликвидных окон 21:00–23:59 UTC и Азии 00:00–06:59 UTC (в Азии PF=0.57, -$177 vs PF=2.36/1.41, +$231 в Европе+США 07:00–20:59 UTC)
     if int(getattr(last_bar, "timestamp", 0) or 0) > 0:
         bar_hour_utc = datetime.fromtimestamp(int(last_bar.timestamp) / 1000.0, tz=timezone.utc).hour
-        if 21 <= bar_hour_utc <= 23:
+        if bar_hour_utc < 7 or 21 <= bar_hour_utc <= 23:
             return None
     atr_15m = float(calc_atr_series(bars_15m, 14)[-1])
     entry = float(reference_open_px if (reference_open_px and reference_open_px > 0) else last_bar.close)

@@ -124,16 +124,16 @@ def generate_alt_btc_residual_mr_signal(
 
     side: Optional[str] = None
     if res_z >= z_threshold:
-        # Альт перегрелся относительно BTC -> шорт на возврат при признаках истощения
+        # Альт перегрелся относительно BTC -> шорт на возврат при реальной свече отторжения (верхняя тень >= 25% или медвежье закрытие)
         if funding_rate < -0.00025:
             return None
-        if upper_wick_ratio >= 0.22 or clv <= 0.72 or last.close < last.open:
+        if upper_wick_ratio >= 0.25 or last.close < last.open:
             side = "Sell"
     elif res_z <= -z_threshold:
-        # Альт перепродан относительно BTC -> лонг на возврат при откупе
+        # Альт перепродан относительно BTC -> лонг на возврат при реальном откупе (нижняя тень >= 25% или бычье закрытие)
         if funding_rate > 0.00025:
             return None
-        if lower_wick_ratio >= 0.22 or clv >= 0.28 or last.close > last.open:
+        if lower_wick_ratio >= 0.25 or last.close > last.open:
             side = "Buy"
 
     if side is None:
